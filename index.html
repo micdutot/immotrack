@@ -1,0 +1,2745 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ImmoTrack — Gestionnaire de Recherche Immobilière</title>
+
+  <!-- Balises PWA pour installation Android & Mobile -->
+  <meta name="theme-color" content="#4f46e5" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="ImmoTrack" />
+  <link rel="manifest" href="./manifest.json" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Supabase JS v2 SDK (defer pour ne jamais bloquer le rendu) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+
+  <!-- Google Font Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    if (window.tailwind) {
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: { sans: ['Inter', 'sans-serif'] },
+            colors: {
+              brand: {
+                dark: '#1e293b',
+                indigo: '#4f46e5',
+                indigoHover: '#4338ca'
+              }
+            }
+          }
+        }
+      };
+    }
+  </script>
+  <style>
+    body {
+      background-color: #f8fafc;
+      color: #1e293b;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tab-active {
+      color: #4f46e5;
+      border-bottom: 2px solid #4f46e5;
+      font-weight: 600;
+    }
+    .tab-inactive {
+      color: #64748b;
+      border-bottom: 2px solid transparent;
+    }
+    .tab-inactive:hover { color: #1e293b; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- HEADER & NAVIGATION                                                   -->
+  <!-- ===================================================================== -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-wrap items-center justify-between gap-3 py-3.5">
+        <!-- Logo -->
+        <button type="button" data-action="switch-tab" data-tab="new" class="flex items-center gap-2.5 text-left cursor-pointer focus:outline-none">
+          <div class="w-9 h-9 rounded-xl bg-slate-900 flex items-center justify-center shadow-sm shrink-0">
+            <i data-lucide="home" class="w-5 h-5 text-indigo-400"></i>
+          </div>
+          <div>
+            <h1 class="text-lg font-extrabold tracking-tight text-slate-900 leading-none">Immo<span class="text-indigo-600">Track</span></h1>
+            <p class="text-[11px] font-medium text-slate-500 mt-0.5">Recherche immobilière famille</p>
+          </div>
+        </button>
+
+        <!-- Actions globales -->
+        <div class="flex items-center gap-2 flex-wrap justify-end">
+          <!-- Sélecteur utilisateur courant (pour les commentaires & notes par membre) -->
+          <div class="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
+            <i data-lucide="user" class="w-3.5 h-3.5 text-indigo-600 shrink-0"></i>
+            <input type="text" id="active-user-input" list="family-members-list" placeholder="Votre prénom" title="Membre actif pour les notes et commentaires" class="w-20 sm:w-28 bg-transparent text-xs font-semibold text-slate-700 focus:outline-none" />
+            <datalist id="family-members-list">
+              <option value="Moi"></option>
+              <option value="Conjoint"></option>
+              <option value="Parent 1"></option>
+              <option value="Parent 2"></option>
+            </datalist>
+          </div>
+
+          <!-- Badge Cloud / Supabase -->
+          <button type="button" id="cloud-status-btn" data-action="go-supabase" title="Configurer la synchronisation famille" class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 transition cursor-pointer">
+            <span id="cloud-status-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+            <span id="cloud-status-label">Local</span>
+          </button>
+
+          <!-- Bouton Installer PWA (Android) -->
+          <button type="button" id="pwa-install-btn" data-action="install-pwa" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold px-3 py-2 rounded-xl shadow-sm transition inline-flex items-center gap-1.5 cursor-pointer">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">Installer</span>
+          </button>
+
+          <button type="button" data-action="open-import" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl shadow-sm transition inline-flex items-center gap-1.5 cursor-pointer">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+            <span>Importer / IA</span>
+          </button>
+
+          <button type="button" data-action="simulate" title="Simuler des annonces" class="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs sm:text-sm font-medium p-2 rounded-xl shadow-sm transition inline-flex items-center cursor-pointer">
+            <i data-lucide="radar" class="w-4 h-4 text-indigo-600"></i>
+          </button>
+
+          <button type="button" data-action="open-reset" title="Réinitialiser les données de démo" class="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition cursor-pointer">
+            <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Barre d'onglets -->
+      <nav id="main-tabs" class="flex items-center gap-5 sm:gap-7 overflow-x-auto no-scrollbar -mb-px" role="tablist">
+        <button type="button" role="tab" data-action="switch-tab" data-tab="new" id="tab-btn-new" class="tab-active py-3 text-sm whitespace-nowrap inline-flex items-center gap-2 transition cursor-pointer shrink-0">
+          <i data-lucide="sparkles" class="w-4 h-4"></i>
+          <span>Nouvelles annonces</span>
+          <span id="badge-new" class="text-[11px] font-bold bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full">0</span>
+        </button>
+        <button type="button" role="tab" data-action="switch-tab" data-tab="tracked" id="tab-btn-tracked" class="tab-inactive py-3 text-sm whitespace-nowrap inline-flex items-center gap-2 transition cursor-pointer shrink-0">
+          <i data-lucide="bookmark-check" class="w-4 h-4"></i>
+          <span>Suivi & Visites</span>
+          <span id="badge-tracked" class="text-[11px] font-bold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">0</span>
+        </button>
+        <button type="button" role="tab" data-action="switch-tab" data-tab="compare" id="tab-btn-compare" class="tab-inactive py-3 text-sm whitespace-nowrap inline-flex items-center gap-2 transition cursor-pointer shrink-0">
+          <i data-lucide="columns-3" class="w-4 h-4"></i>
+          <span>Comparateur</span>
+          <span id="badge-compare" class="text-[11px] font-bold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">0</span>
+        </button>
+        <button type="button" role="tab" data-action="switch-tab" data-tab="criteria" id="tab-btn-criteria" class="tab-inactive py-3 text-sm whitespace-nowrap inline-flex items-center gap-2 transition cursor-pointer shrink-0">
+          <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+          <span>Critères</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- CONTENU PRINCIPAL                                                     -->
+  <!-- ===================================================================== -->
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1">
+
+    <!-- ONGLET 1 : NOUVELLES ANNONCES -->
+    <section id="tab-new" class="space-y-5">
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Flux d'opportunités filtrées</h2>
+          <p class="text-xs text-slate-500 mt-0.5">
+            Cible actuelle : <strong id="summary-criteria-text" class="text-slate-700"></strong>
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="inline-flex bg-slate-100 p-1 rounded-xl text-xs font-medium">
+            <button type="button" data-action="filter-new" data-filter="all" id="filter-new-all" class="px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition cursor-pointer">Toutes</button>
+            <button type="button" data-action="filter-new" data-filter="exact" id="filter-new-exact" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer">Exactes</button>
+            <button type="button" data-action="filter-new" data-filter="neighbor" id="filter-new-neighbor" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer">Voisines</button>
+          </div>
+          <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-600 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl cursor-pointer select-none">
+            <input type="checkbox" id="toggle-show-out" class="rounded text-indigo-600 focus:ring-indigo-500" />
+            <span>Hors critères (<span id="count-out-of-criteria">0</span>)</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="new-listings-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+    </section>
+
+    <!-- ONGLET 2 : SUIVI & VISITES -->
+    <section id="tab-tracked" class="hidden space-y-5">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Biens retenus</p>
+          <p id="kpi-total-tracked" class="text-2xl font-bold text-slate-900 mt-1">0</p>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Visites planifiées</p>
+          <p id="kpi-planned-visits" class="text-2xl font-bold text-indigo-600 mt-1">0</p>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Prix moyen / m²</p>
+          <p id="kpi-avg-sqm" class="text-2xl font-bold text-slate-900 mt-1">—</p>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Meilleure note</p>
+          <p id="kpi-best-rating" class="text-2xl font-bold text-amber-500 mt-1">—</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2" id="tracked-status-filters"></div>
+        <button type="button" data-action="open-import" class="text-xs font-semibold text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-xl transition cursor-pointer">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i> Ajouter un bien
+        </button>
+      </div>
+
+      <div id="tracked-list" class="space-y-4"></div>
+    </section>
+
+    <!-- ONGLET 3 : COMPARATEUR -->
+    <section id="tab-compare" class="hidden space-y-5">
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Comparateur côte à côte (max. 4 biens)</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Comparez prix affiché, coût de MAJ (rénovation des pièces), coût global, agencement (SDB, SDE, WC, RDC, cuisine) et retours de visite.</p>
+          </div>
+          <span id="compare-count-label" class="text-xs font-semibold bg-indigo-50 text-indigo-700 px-3 py-1 rounded-full self-start sm:self-auto">0 / 4 sélectionnés</span>
+        </div>
+        <div id="compare-selector" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <div id="compare-table-container" class="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-x-auto"></div>
+    </section>
+
+    <!-- ONGLET 4 : CRITÈRES, AGENT IA GEMINI & SYNCHRONISATION SUPABASE -->
+    <section id="tab-criteria" class="hidden space-y-6">
+      <form id="criteria-form" class="max-w-4xl mx-auto">
+        <div class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6">
+          <div class="border-b border-slate-100 pb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900">Critères de recherche & Tolérances</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Définissez vos seuils idéaux (Exact) et les marges acceptables pour afficher les opportunités Voisines.</p>
+            </div>
+            <span class="inline-flex items-center gap-1.5 text-xs font-semibold bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full">
+              <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Filtrage actif
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <!-- Budget -->
+            <div class="space-y-3 bg-slate-50 border border-slate-200/80 rounded-xl p-4">
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="euro" class="w-4 h-4 text-indigo-600"></i> Budget maximum
+              </h3>
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Budget cible (€)</label>
+                <input type="number" id="crit-budget" min="0" step="any" required class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <span class="text-slate-600">Tolérance "Voisin" (+%)</span>
+                  <span id="label-budget-tol" class="font-bold text-indigo-600">+10%</span>
+                </div>
+                <input type="range" id="crit-budget-tol" min="0" max="25" step="1" class="w-full accent-indigo-600" />
+              </div>
+            </div>
+
+            <!-- Surface habitable -->
+            <div class="space-y-3 bg-slate-50 border border-slate-200/80 rounded-xl p-4">
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="maximize-2" class="w-4 h-4 text-indigo-600"></i> Surface habitable minimum
+              </h3>
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Surface cible (m²)</label>
+                <input type="number" id="crit-surface" min="0" step="any" required class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <span class="text-slate-600">Tolérance "Voisin" (-%)</span>
+                  <span id="label-surface-tol" class="font-bold text-indigo-600">-15%</span>
+                </div>
+                <input type="range" id="crit-surface-tol" min="0" max="30" step="1" class="w-full accent-indigo-600" />
+              </div>
+            </div>
+
+            <!-- Terrain & Chambres -->
+            <div class="space-y-3 bg-slate-50 border border-slate-200/80 rounded-xl p-4">
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="trees" class="w-4 h-4 text-indigo-600"></i> Terrain & Chambres
+              </h3>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Terrain min. (m²)</label>
+                  <input type="number" id="crit-land" min="0" step="any" required class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Chambres min.</label>
+                  <input type="number" id="crit-rooms" min="1" max="10" required class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Villes -->
+            <div class="space-y-3 bg-slate-50 border border-slate-200/80 rounded-xl p-4">
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="map-pin" class="w-4 h-4 text-indigo-600"></i> Secteurs géographiques
+              </h3>
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Villes principales (virgules)</label>
+                <input type="text" id="crit-cities" required placeholder="Caluire, Lyon, Tassin" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Villes limitrophes / voisines</label>
+                <input type="text" id="crit-neighbor-cities" placeholder="Rillieux, Villeurbanne, Écully" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+            </div>
+          </div>
+
+          <div class="flex justify-end pt-2">
+            <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold px-6 py-2.5 rounded-xl shadow-sm transition inline-flex items-center gap-2 cursor-pointer">
+              <i data-lucide="save" class="w-4 h-4 text-indigo-400"></i>
+              <span>Enregistrer et recalculer</span>
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <!-- Carte Configuration Agent IA Gemini -->
+      <div class="max-w-4xl mx-auto bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
+        <div class="border-b border-slate-100 pb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <i data-lucide="bot" class="w-5 h-5 text-indigo-600"></i> Agent IA d'extraction (API Gemini)
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">Analyse automatiquement le texte brut d'une annonce pour extraire en JSON structuré toutes les pièces, surfaces (m²), SDB, SDE, WC, étages, cuisine et travaux.</p>
+          </div>
+          <span id="gemini-status-badge" class="inline-flex items-center gap-1.5 text-xs font-semibold bg-slate-100 text-slate-600 px-3 py-1 rounded-full">
+            Non configuré
+          </span>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+          <div class="flex-1">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Clé API Gemini (Google AI Studio — modèle gemini-3.5-flash-lite)</label>
+            <input type="password" id="gemini-api-key-input" placeholder="AIzaSy..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+          <button type="button" data-action="save-gemini-key" class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-5 py-2.5 rounded-xl shadow-sm transition inline-flex items-center justify-center gap-2 cursor-pointer shrink-0">
+            <i data-lucide="key" class="w-4 h-4"></i> Enregistrer la clé IA
+          </button>
+        </div>
+      </div>
+
+      <!-- Carte Synchronisation Famille Supabase -->
+      <div id="supabase-config-card" class="max-w-4xl mx-auto bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-5">
+        <div class="border-b border-slate-100 pb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <i data-lucide="cloud" class="w-5 h-5 text-indigo-600"></i> Synchronisation Famille (Supabase)
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">Partagez vos annonces, pièces, commentaires et visites en temps réel. En cas de non-configuration, le mode local est maintenu automatiquement.</p>
+          </div>
+          <span id="sb-card-badge" class="inline-flex items-center gap-1.5 text-xs font-semibold bg-slate-100 text-slate-600 px-3 py-1 rounded-full">
+            <span class="w-2 h-2 rounded-full bg-slate-400"></span> Mode local
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Project URL Supabase</label>
+            <input type="url" id="sb-url-input" placeholder="https://xxxxxxxxxxxx.supabase.co" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Anon Key (clé publique)</label>
+            <input type="password" id="sb-key-input" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+        </div>
+
+        <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-xs text-slate-600 space-y-1">
+          <p class="font-semibold text-slate-800">Structure Supabase attendue :</p>
+          <p>Table <code class="bg-white border border-slate-200 px-1.5 py-0.5 rounded font-mono text-indigo-700">annonces</code> avec <code class="bg-white border border-slate-200 px-1.5 py-0.5 rounded font-mono text-indigo-700">id</code> (text, Primary Key) et <code class="bg-white border border-slate-200 px-1.5 py-0.5 rounded font-mono text-indigo-700">data</code> (jsonb).</p>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <button type="button" id="sb-disconnect-btn" data-action="sb-disconnect" class="hidden text-xs font-semibold text-rose-600 hover:bg-rose-50 px-3.5 py-2 rounded-xl transition inline-flex items-center gap-1.5 cursor-pointer">
+            <i data-lucide="unplug" class="w-4 h-4"></i> Se déconnecter (Local)
+          </button>
+          <button type="button" data-action="sb-connect" class="ml-auto bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-5 py-2.5 rounded-xl shadow-sm transition inline-flex items-center gap-2 cursor-pointer">
+            <i data-lucide="refresh-cw" class="w-4 h-4"></i> Tester & Connecter
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- MODALE 1 : IMPORT INTELLIGENT (REGEX OU AGENT IA GEMINI)              -->
+  <!-- ===================================================================== -->
+  <div id="smart-import-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+            <i data-lucide="sparkles" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Import intelligent par URL / Texte</h3>
+            <p class="text-xs text-slate-500">Analysez via Regex locale ou via l'Agent IA Gemini pour extraire automatiquement tous les détails et pièces.</p>
+          </div>
+        </div>
+        <button type="button" data-action="close-import" class="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-xl transition cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="smart-import-form" class="p-5 overflow-y-auto space-y-5 flex-1">
+        <!-- URL -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-bold uppercase tracking-wider text-slate-600">1. Lien (URL) de l'annonce</label>
+            <span id="si-source-badge" class="hidden text-xs font-semibold bg-indigo-50 text-indigo-700 px-2.5 py-0.5 rounded-full"></span>
+          </div>
+          <div class="flex gap-2">
+            <input type="url" id="si-url" placeholder="https://www.leboncoin.fr/ad/ventes_immobilieres/..." class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+            <button type="button" data-action="analyze-url" class="bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-4 rounded-xl transition shrink-0 cursor-pointer">
+              Détecter source
+            </button>
+          </div>
+        </div>
+
+        <!-- Texte brut + Boutons Regex & Agent IA Gemini -->
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-xs font-bold uppercase tracking-wider text-slate-600">2. Texte brut de l'annonce (conservé dans la fiche)</label>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" data-action="analyze-text" class="text-xs font-semibold text-slate-700 hover:bg-slate-200 bg-slate-100 px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 transition cursor-pointer">
+                <i data-lucide="wand-2" class="w-3.5 h-3.5"></i> Analyse Regex
+              </button>
+              <button type="button" id="btn-analyze-ai" data-action="analyze-ai" class="text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+                <i data-lucide="bot" class="w-3.5 h-3.5"></i>
+                <span id="btn-analyze-ai-label">Analyser avec Gemini IA</span>
+              </button>
+            </div>
+          </div>
+          <textarea id="si-raw-text" rows="4" placeholder="Collez ici l'annonce complète (ex: Maison à rafraîchir 4 chambres dont 1 au RDC, pièce de vie 42 m², cuisine américaine ouverte, 1 SDB, 1 salle d'eau, 2 WC, 1 étage, terrain 450 m², Salon 30m², Chambre 1 14m²...)" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+        </div>
+
+        <!-- Aperçu compatibilité temps réel -->
+        <div id="si-match-preview" class="rounded-xl p-3.5 border border-slate-200 bg-slate-50 text-xs text-slate-500 font-medium">
+          Renseignez au moins le prix, la surface et la ville pour évaluer la compatibilité en temps réel.
+        </div>
+
+        <!-- Champs extraits -->
+        <div class="pt-3 border-t border-slate-100 space-y-4">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-600">3. Vérifier et ajuster les informations</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div class="sm:col-span-2 lg:col-span-4">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Titre *</label>
+              <input type="text" id="si-title" required placeholder="Ex: Maison familiale avec jardin" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Prix (€) *</label>
+              <input type="number" id="si-price" required placeholder="345000" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Surface (m²) *</label>
+              <input type="number" id="si-surface" min="0" step="any" required placeholder="110" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Terrain (m²)</label>
+              <input type="number" id="si-land" min="0" step="any" value="300" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Ville *</label>
+              <input type="text" id="si-city" required placeholder="Caluire" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+            </div>
+
+            <!-- Nouveaux champs détaillés -->
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Chambres *</label>
+              <input type="number" id="si-rooms" min="0" value="3" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Salles de bain (SDB)</label>
+              <input type="number" id="si-sdb" min="0" value="1" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Salles d'eau (SDE)</label>
+              <input type="number" id="si-sde" min="0" value="0" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">WC</label>
+              <input type="number" id="si-wc" min="0" value="1" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Nb d'étages (niveaux)</label>
+              <input type="number" id="si-floors" min="0" value="1" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Pièce de vie (m²)</label>
+              <input type="number" id="si-living-area" step="any" min="0" placeholder="Ex: 38" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Cuisine</label>
+              <select id="si-kitchen" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm">
+                <option value="Non précisé">Non précisé</option>
+                <option value="Américaine / Ouverte">Américaine / Ouverte</option>
+                <option value="Indépendante">Indépendante</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">DPE</label>
+              <select id="si-dpe" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm">
+                <option value="A">A</option><option value="B">B</option><option value="C" selected>C</option>
+                <option value="D">D</option><option value="E">E</option><option value="F">F</option><option value="G">G</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Source / Portail</label>
+              <input type="text" id="si-source" value="Import Web" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" />
+            </div>
+            <div class="sm:col-span-1 lg:col-span-3">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Destination</label>
+              <select id="si-status" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm">
+                <option value="new">Flux « Nouvelles annonces »</option>
+                <option value="À contacter">Directement dans « Suivi & Visites »</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-x-5 gap-y-2 pt-1">
+            <label class="inline-flex items-center gap-2 text-sm font-medium text-indigo-700 cursor-pointer"><input type="checkbox" id="si-rdc" class="rounded text-indigo-600" /> Chambre au RDC</label>
+            <label class="inline-flex items-center gap-2 text-sm font-medium text-amber-700 cursor-pointer"><input type="checkbox" id="si-refresh" class="rounded text-amber-600" /> À rafraîchir</label>
+            <label class="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer"><input type="checkbox" id="si-garden" checked class="rounded text-indigo-600" /> Jardin</label>
+            <label class="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer"><input type="checkbox" id="si-garage" class="rounded text-indigo-600" /> Garage</label>
+            <label class="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer"><input type="checkbox" id="si-pool" class="rounded text-indigo-600" /> Piscine</label>
+          </div>
+          <p id="si-ai-pieces-preview" class="hidden text-xs bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl px-3 py-2 font-medium"></p>
+        </div>
+      </form>
+
+      <div class="px-5 py-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-2.5">
+        <button type="button" data-action="close-import" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-200/70 rounded-xl transition cursor-pointer">Annuler</button>
+        <button type="submit" form="smart-import-form" class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-5 py-2 rounded-xl shadow-sm transition inline-flex items-center gap-1.5 cursor-pointer">
+          <i data-lucide="plus-circle" class="w-4 h-4"></i> Ajouter l'annonce
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODALE 2 : FICHE DÉTAILLÉE, PIÈCES, COÛT DE MAJ & VISITE              -->
+  <!-- ===================================================================== -->
+  <div id="detail-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div class="min-w-0 pr-3">
+          <h3 id="dm-header-title" class="text-base font-bold text-slate-900 truncate">Fiche de suivi</h3>
+          <p id="dm-header-sub" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <a id="dm-external-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-xl inline-flex items-center gap-1 transition">
+            <i data-lucide="external-link" class="w-3.5 h-3.5"></i> Voir l'annonce originale
+          </a>
+          <button type="button" data-action="close-detail" class="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-xl transition cursor-pointer">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <form id="detail-form" class="p-5 overflow-y-auto space-y-6 flex-1">
+        <input type="hidden" id="dm-id" />
+
+        <!-- Bilan financier automatique -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-indigo-50/70 border border-indigo-200/80 rounded-2xl p-4">
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-indigo-600">Prix du bien</p>
+            <p id="dm-summary-price" class="text-lg font-extrabold text-slate-900 mt-0.5">0 €</p>
+          </div>
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-amber-600">Coût de MAJ (pièces)</p>
+            <p id="dm-summary-maj" class="text-lg font-extrabold text-amber-600 mt-0.5">0 €</p>
+          </div>
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-indigo-700">Coût global estimé</p>
+            <p id="dm-summary-total" class="text-lg font-extrabold text-indigo-700 mt-0.5">0 €</p>
+          </div>
+        </div>
+
+        <!-- Statut & URL -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 border border-slate-200/80 rounded-xl p-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Statut du dossier</label>
+            <select id="dm-status" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-medium">
+              <option value="À contacter">À contacter</option>
+              <option value="En attente d'infos">En attente d'infos</option>
+              <option value="Visite planifiée">Visite planifiée</option>
+              <option value="Visité">Visité</option>
+              <option value="Offre faite">Offre faite</option>
+              <option value="Écarté">Écarté</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Lien de l'annonce (URL)</label>
+            <input type="url" id="dm-url" placeholder="https://..." class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm" />
+          </div>
+        </div>
+
+        <!-- Détails structurels -->
+        <div class="space-y-3">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <i data-lucide="layout-grid" class="w-4 h-4 text-indigo-600"></i> Caractéristiques & Agencement
+          </h4>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div><label class="block text-xs font-medium text-slate-600 mb-1">Chambres</label><input type="number" id="dm-rooms" min="0" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-sm" /></div>
+            <div><label class="block text-xs font-medium text-slate-600 mb-1">SDB</label><input type="number" id="dm-sdb" min="0" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-sm" /></div>
+            <div><label class="block text-xs font-medium text-slate-600 mb-1">SDE</label><input type="number" id="dm-sde" min="0" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-sm" /></div>
+            <div><label class="block text-xs font-medium text-slate-600 mb-1">WC</label><input type="number" id="dm-wc" min="0" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-sm" /></div>
+            <div><label class="block text-xs font-medium text-slate-600 mb-1">Nb d'étages</label><input type="number" id="dm-floors" min="0" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-sm" /></div>
+            <div><label class="block text-xs font-medium text-slate-600 mb-1">Pièce de vie (m²)</label><input type="number" id="dm-living-area" min="0" step="any" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-sm" /></div>
+            <div class="col-span-2">
+              <label class="block text-xs font-medium text-slate-600 mb-1">Type de cuisine</label>
+              <select id="dm-kitchen" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-sm">
+                <option value="Non précisé">Non précisé</option>
+                <option value="Américaine / Ouverte">Américaine / Ouverte</option>
+                <option value="Indépendante">Indépendante</option>
+              </select>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-5 pt-1">
+            <label class="inline-flex items-center gap-2 text-xs font-semibold text-indigo-700 cursor-pointer"><input type="checkbox" id="dm-rdc" class="rounded text-indigo-600" /> Chambre au rez-de-chaussée</label>
+            <label class="inline-flex items-center gap-2 text-xs font-semibold text-amber-700 cursor-pointer"><input type="checkbox" id="dm-refresh" class="rounded text-amber-600" /> Bien à rafraîchir</label>
+          </div>
+        </div>
+
+        <!-- GESTION PIÈCE PAR PIÈCE (Surface, Coût rénovation, Commentaires famille) -->
+        <div class="space-y-3 pt-4 border-t border-slate-200">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                <i data-lucide="hammer" class="w-4 h-4 text-indigo-600"></i> Pièces, Surfaces & Coût de MAJ (Rénovation)
+              </h4>
+              <p class="text-[11px] text-slate-500 mt-0.5">Ajoutez chaque pièce avec ses m², le budget rénovation estimé et les avis de chaque membre de la famille.</p>
+            </div>
+            <button type="button" data-action="add-piece" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold px-3 py-1.5 rounded-xl inline-flex items-center gap-1 transition cursor-pointer">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Ajouter une pièce
+            </button>
+          </div>
+          <div id="dm-pieces-container" class="space-y-3"></div>
+        </div>
+
+        <!-- EXTÉRIEUR, VUES & LOCALISATION / TRANSPORTS -->
+        <div class="space-y-4 pt-4 border-t border-slate-200">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+            <i data-lucide="trees" class="w-4 h-4 text-emerald-600"></i> Extérieur, Vues & Localisation / Transports
+          </h4>
+
+          <!-- Stationnement & Équipements extérieurs -->
+          <div class="bg-emerald-50/40 border border-emerald-200/70 rounded-xl p-4 space-y-3">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-800">Stationnement & Équipements extérieurs</p>
+            <div class="flex flex-wrap gap-x-5 gap-y-2 text-xs font-semibold text-slate-700">
+              <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" id="dm-ext-garage" class="rounded text-indigo-600" /> Garage</label>
+              <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" id="dm-ext-carport" class="rounded text-indigo-600" /> Carport</label>
+              <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" id="dm-ext-petanque" class="rounded text-indigo-600" /> Terrain de pétanque</label>
+              <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" id="dm-ext-pool" class="rounded text-sky-600" /> Piscine</label>
+              <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" id="dm-ext-jacuzzi" class="rounded text-purple-600" /> Jacuzzi / Spa</label>
+              <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" id="dm-ext-summer-kitchen" class="rounded text-amber-600" /> Cuisine d'été</label>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+              <div><label class="block text-[11px] font-medium text-slate-600 mb-1">Détails garage</label><input type="text" id="dm-ext-garage-details" placeholder="Ex: Double, 2 places" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs" /></div>
+              <div><label class="block text-[11px] font-medium text-slate-600 mb-1">Parking / stationnement</label><input type="text" id="dm-ext-parking" placeholder="Ex: 3 places ext." class="w-full bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs" /></div>
+              <div><label class="block text-[11px] font-medium text-slate-600 mb-1">Taille piscine</label><input type="text" id="dm-ext-pool-size" placeholder="Ex: 8x4m" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs" /></div>
+              <div>
+                <label class="block text-[11px] font-medium text-slate-600 mb-1">Traitement piscine</label>
+                <select id="dm-ext-pool-treatment" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs">
+                  <option value="">Non précisé</option>
+                  <option value="Sel">Sel</option>
+                  <option value="Chlore">Chlore</option>
+                  <option value="Brome">Brome</option>
+                  <option value="UV">UV</option>
+                </select>
+              </div>
+            </div>
+            <label class="inline-flex items-center gap-2 text-xs font-medium text-sky-700 cursor-pointer"><input type="checkbox" id="dm-ext-pool-heated" class="rounded text-sky-600" /> Piscine chauffée</label>
+          </div>
+
+          <!-- Vues -->
+          <div class="bg-sky-50/40 border border-sky-200/70 rounded-xl p-4 space-y-2">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-sky-800">Vues dégagées</p>
+            <div class="flex flex-wrap gap-x-6 gap-y-2 text-xs font-semibold text-slate-700">
+              <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" id="dm-view-sea" class="rounded text-sky-600" /> Vue mer</label>
+              <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" id="dm-view-mountain" class="rounded text-emerald-600" /> Vue montagne</label>
+            </div>
+          </div>
+
+          <!-- Accès, Transports & Temps de trajet -->
+          <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-4 space-y-3">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-700">Accès, Transports & Temps de trajet</p>
+            <div>
+              <label class="block text-[11px] font-medium text-slate-600 mb-1">Accès transports (bus, tram, gare...)</label>
+              <input type="text" id="dm-loc-transit" placeholder="Ex: Arrêt bus à 3 min, gare TER à 12 min" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs" />
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div><label class="block text-[11px] font-medium text-slate-600 mb-1">Travail (dist. / temps)</label><input type="text" id="dm-loc-work" placeholder="Ex: 15 km / 20 min" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs" /></div>
+              <div><label class="block text-[11px] font-medium text-slate-600 mb-1">Centre village</label><input type="text" id="dm-loc-village" placeholder="Ex: 800 m / 10 min à pied" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs" /></div>
+              <div><label class="block text-[11px] font-medium text-slate-600 mb-1">Plage</label><input type="text" id="dm-loc-beach" placeholder="Ex: 12 km / 18 min" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs" /></div>
+              <div><label class="block text-[11px] font-medium text-slate-600 mb-1">Supermarché</label><input type="text" id="dm-loc-supermarket" placeholder="Ex: 1,5 km / 5 min" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs" /></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Agence -->
+        <div class="space-y-3 pt-4 border-t border-slate-200">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <i data-lucide="building-2" class="w-4 h-4 text-indigo-600"></i> Informations agence
+          </h4>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div><label class="block text-xs font-medium text-slate-600 mb-1">Agence</label><input type="text" id="dm-agency-name" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" /></div>
+            <div><label class="block text-xs font-medium text-slate-600 mb-1">Interlocuteur</label><input type="text" id="dm-agency-contact" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" /></div>
+            <div><label class="block text-xs font-medium text-slate-600 mb-1">Téléphone</label><input type="text" id="dm-agency-phone" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" /></div>
+            <div><label class="block text-xs font-medium text-slate-600 mb-1">Taxe foncière (€ / an)</label><input type="number" id="dm-tax" placeholder="1200" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" /></div>
+            <div><label class="block text-xs font-medium text-slate-600 mb-1">Chauffage</label><input type="text" id="dm-heating" placeholder="PAC, Gaz..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" /></div>
+            <div class="sm:col-span-2 lg:col-span-3"><label class="block text-xs font-medium text-slate-600 mb-1">Notes agence</label><textarea id="dm-agency-notes" rows="2" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm"></textarea></div>
+          </div>
+        </div>
+
+        <!-- 1. GALERIE PHOTO COMPLÈTE -->
+        <div class="space-y-3 pt-4 border-t border-slate-200">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+              <i data-lucide="images" class="w-4 h-4 text-indigo-600"></i> Galerie photo (<span id="dm-photos-count">0</span>)
+            </h4>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 transition cursor-pointer">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i> Importer photo
+                <input type="file" id="dm-photo-file" accept="image/*" class="hidden" />
+              </label>
+            </div>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input type="url" id="dm-photo-url" placeholder="Coller l'URL d'une photo (https://...)" class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+            <input type="text" id="dm-photo-source" placeholder="Source (ex: SeLoger)" class="w-full sm:w-36 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+            <button type="button" data-action="add-photo-url" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-xl transition cursor-pointer shrink-0">Ajouter URL</button>
+          </div>
+          <div id="dm-photos-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+        </div>
+
+        <!-- 2. CORRÉLATION MULTI-ANNONCES / MULTI-AGENCES -->
+        <div class="space-y-3 pt-4 border-t border-slate-200">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                <i data-lucide="link-2" class="w-4 h-4 text-indigo-600"></i> Annonces liées pour ce bien (Multi-agences)
+              </h4>
+              <p class="text-[11px] text-slate-500 mt-0.5">Comparez les prix et références si ce même bien est publié chez plusieurs agences.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" data-action="open-merge-modal" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold px-3 py-1.5 rounded-xl inline-flex items-center gap-1 transition cursor-pointer">
+                <i data-lucide="git-merge" class="w-3.5 h-3.5"></i> Fusionner avec un autre bien
+              </button>
+              <button type="button" data-action="add-linked-listing" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold px-3 py-1.5 rounded-xl inline-flex items-center gap-1 transition cursor-pointer">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Ajouter une agence
+              </button>
+            </div>
+          </div>
+          <div id="dm-price-correlation-banner" class="hidden rounded-xl p-3 border text-xs font-semibold"></div>
+          <div id="dm-linked-listings-container" class="space-y-2.5"></div>
+        </div>
+
+        <!-- 3. ADRESSE EXACTE, GOOGLE MAPS & GOOGLE EARTH -->
+        <div class="space-y-3 pt-4 border-t border-slate-200">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+              <i data-lucide="map-pin" class="w-4 h-4 text-rose-600"></i> Adresse exacte, Google Maps & Google Earth
+            </h4>
+            <div class="flex flex-wrap items-center gap-2">
+              <a id="dm-gmaps-btn" href="#" target="_blank" rel="noopener noreferrer" class="bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 transition">
+                <i data-lucide="map" class="w-3.5 h-3.5 text-emerald-400"></i> Google Maps
+              </a>
+              <a id="dm-gearth-btn" href="#" target="_blank" rel="noopener noreferrer" class="bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 transition">
+                <i data-lucide="globe" class="w-3.5 h-3.5"></i> Google Earth
+              </a>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] font-medium text-slate-600 mb-1">Adresse complète (rue, code postal, ville)</label>
+              <input type="text" id="dm-address" placeholder="Ex: 14 Rue de la République, 69300 Caluire-et-Cuire" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-slate-600 mb-1">Coordonnées GPS (optionnel)</label>
+              <input type="text" id="dm-gps" placeholder="Ex: 45.795, 4.847" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs" />
+            </div>
+          </div>
+          <div id="dm-map-preview-wrap" class="rounded-xl overflow-hidden border border-slate-200 bg-slate-100 h-52 hidden">
+            <iframe id="dm-map-iframe" title="Aperçu Google Maps" class="w-full h-full border-0" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+          </div>
+        </div>
+
+        <!-- 4. NOTES PAR MEMBRE & FIL DE DISCUSSION CATÉGORISÉ -->
+        <div class="space-y-4 pt-4 border-t border-slate-200">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+              <i data-lucide="message-square" class="w-4 h-4 text-indigo-600"></i> Notes par membre & Fil de discussion famille
+            </h4>
+            <span id="dm-family-avg-badge" class="text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 px-3 py-1 rounded-full">Moyenne : —</span>
+          </div>
+
+          <!-- Notes par membre -->
+          <div class="bg-amber-50/50 border border-amber-200/70 rounded-xl p-3.5 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-slate-700">Votre note (<strong id="dm-active-member-label" class="text-indigo-700">Famille</strong>) :</span>
+              <div id="dm-member-rating-stars" class="flex items-center gap-1"></div>
+            </div>
+            <div id="dm-all-member-ratings" class="flex flex-wrap gap-2 text-[11px]"></div>
+          </div>
+
+          <!-- Filtres du fil de discussion -->
+          <div class="flex flex-wrap items-center gap-1.5" id="dm-discussion-filters">
+            <button type="button" data-action="filter-discussion" data-filter="all" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-900 text-white cursor-pointer">Tous</button>
+            <button type="button" data-action="filter-discussion" data-filter="Intérieur" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">Intérieur</button>
+            <button type="button" data-action="filter-discussion" data-filter="Extérieur" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">Extérieur</button>
+            <button type="button" data-action="filter-discussion" data-filter="Environnement" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">Environnement</button>
+            <button type="button" data-action="filter-discussion" data-filter="Pièces" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">Pièces</button>
+          </div>
+
+          <div id="dm-discussion-list" class="space-y-2 max-h-56 overflow-y-auto pr-1"></div>
+
+          <div class="flex flex-col sm:flex-row gap-2">
+            <select id="dm-discussion-target" class="w-full sm:w-44 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-medium"></select>
+            <input type="text" id="dm-discussion-input" placeholder="Publier un avis dans le fil familial..." class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+            <button type="button" data-action="add-discussion-comment" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-4 py-2 rounded-xl transition cursor-pointer shrink-0">Publier</button>
+          </div>
+        </div>
+
+        <!-- Visite & Compte-rendu -->
+        <div class="space-y-3 pt-4 border-t border-slate-200">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <i data-lucide="calendar-check" class="w-4 h-4 text-indigo-600"></i> Visite & Compte-rendu
+          </h4>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div><label class="block text-xs font-medium text-slate-600 mb-1">Date de visite</label><input type="date" id="dm-visit-date" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" /></div>
+            <div><label class="block text-xs font-medium text-slate-600 mb-1">Heure</label><input type="time" id="dm-visit-time" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" /></div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Note globale (/5)</label>
+              <div id="dm-rating-stars" class="flex items-center gap-1 pt-1.5"></div>
+              <input type="hidden" id="dm-rating" value="0" />
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div><label class="block text-xs font-medium text-emerald-700 mb-1">Points forts</label><textarea id="dm-pros" rows="2" class="w-full bg-emerald-50/40 border border-emerald-200 rounded-xl px-3 py-2 text-sm"></textarea></div>
+            <div><label class="block text-xs font-medium text-rose-700 mb-1">Points faibles</label><textarea id="dm-cons" rows="2" class="w-full bg-rose-50/40 border border-rose-200 rounded-xl px-3 py-2 text-sm"></textarea></div>
+          </div>
+        </div>
+
+        <!-- Texte brut conservé de l'annonce -->
+        <div class="space-y-2 pt-4 border-t border-slate-200">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <i data-lucide="file-text" class="w-4 h-4 text-indigo-600"></i> Texte brut original conservé
+          </h4>
+          <textarea id="dm-raw-text" rows="4" placeholder="Aucun texte brut enregistré pour cette annonce." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-700 font-normal"></textarea>
+        </div>
+      </form>
+
+      <div class="px-5 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+        <button type="button" data-action="delete-detail" class="text-xs font-semibold text-rose-600 hover:bg-rose-50 px-3 py-2 rounded-xl transition inline-flex items-center gap-1 cursor-pointer">
+          <i data-lucide="trash-2" class="w-4 h-4"></i> Supprimer
+        </button>
+        <div class="flex gap-2">
+          <button type="button" data-action="close-detail" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-200/70 rounded-xl transition cursor-pointer">Annuler</button>
+          <button type="submit" form="detail-form" class="bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold px-5 py-2 rounded-xl shadow-sm transition cursor-pointer">
+            Enregistrer la fiche
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALE 3 : RESET -->
+  <div id="reset-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full p-6 text-center space-y-4">
+      <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 mx-auto flex items-center justify-center">
+        <i data-lucide="rotate-ccw" class="w-6 h-6"></i>
+      </div>
+      <div>
+        <h3 class="text-base font-bold text-slate-900">Réinitialiser les données ?</h3>
+        <p class="text-xs text-slate-500 mt-1">Restaure les annonces et critères de démonstration par défaut.</p>
+      </div>
+      <div class="flex justify-center gap-2.5 pt-2">
+        <button type="button" data-action="close-reset" class="px-4 py-2 text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer">Annuler</button>
+        <button type="button" data-action="confirm-reset" class="px-4 py-2 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition cursor-pointer">Réinitialiser</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALE 4 : LIGHTBOX PHOTO -->
+  <div id="lightbox-modal" class="fixed inset-0 bg-slate-950/90 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <button type="button" data-action="close-lightbox" class="absolute top-4 right-4 p-2.5 bg-white/10 hover:bg-white/20 text-white rounded-full transition cursor-pointer">
+      <i data-lucide="x" class="w-6 h-6"></i>
+    </button>
+    <div class="max-w-4xl w-full text-center space-y-3">
+      <img id="lightbox-img" src="" alt="" class="max-h-[78vh] mx-auto rounded-2xl shadow-2xl object-contain" />
+      <p id="lightbox-caption" class="text-xs font-semibold text-white/90"></p>
+    </div>
+  </div>
+
+  <!-- MODALE 5 : FUSIONNER / LIER AVEC UN AUTRE BIEN -->
+  <div id="merge-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2"><i data-lucide="git-merge" class="w-4 h-4 text-amber-600"></i> Fusionner avec un autre bien</h3>
+        <button type="button" data-action="close-merge-modal" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <p class="text-xs text-slate-600">Rattachez une autre fiche existante (même maison publiée ailleurs) comme annonce liée de ce bien. Ses photos et références seront transférées ici.</p>
+      <select id="merge-target-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium"></select>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" data-action="close-merge-modal" class="px-3.5 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer">Annuler</button>
+        <button type="button" data-action="confirm-merge" class="px-4 py-2 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-xl cursor-pointer">Fusionner ici</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-lg border border-slate-700 flex items-center gap-2.5 max-w-[90vw]">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+    <span id="toast-msg"></span>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- JAVASCRIPT ULTRA-STABLE                                               -->
+  <!-- ===================================================================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEYS = {
+        criteria: 'immotrack_criteria_v4',
+        props: 'immotrack_properties_v4',
+        compare: 'immotrack_compare_v4',
+        sbUrl: 'immotrack_supabase_url',
+        sbKey: 'immotrack_supabase_key',
+        geminiKey: 'immotrack_gemini_key',
+        activeUser: 'immotrack_active_user'
+      };
+
+      const DEFAULT_CRITERIA = {
+        budget: 360000,
+        budgetTol: 10,
+        surface: 100,
+        surfaceTol: 15,
+        land: 300,
+        rooms: 3,
+        cities: ['Caluire', 'Lyon', 'Tassin'],
+        neighborCities: ['Rillieux', 'Villeurbanne', 'Écully', 'Sainte-Foy']
+      };
+
+      const DEFAULT_PROPERTIES = [
+        {
+          id: 'demo-1',
+          title: 'Maison familiale lumineuse avec jardin clos',
+          city: 'Caluire',
+          price: 349000,
+          surface: 112,
+          land: 380,
+          rooms: 4,
+          sdb: 1,
+          sde: 1,
+          wc: 2,
+          floors: 1,
+          chambreRdc: true,
+          surfacePieceVie: 42,
+          kitchenType: 'Américaine / Ouverte',
+          needsRefresh: false,
+          dpe: 'C',
+          garden: true,
+          garage: true,
+          pool: false,
+          exterior: {
+            garage: true,
+            garageDetails: '1 place fermée',
+            carport: false,
+            parking: '2 places ext.',
+            petanque: false,
+            pool: false,
+            poolSize: '',
+            poolTreatment: '',
+            poolHeated: false,
+            jacuzzi: false,
+            summerKitchen: false
+          },
+          views: { sea: false, mountain: true },
+          location: {
+            transit: 'Bus C1 à 4 min à pied',
+            work: '10 km / 18 min',
+            village: '600 m / 8 min à pied',
+            beach: '—',
+            supermarket: '1,2 km / 4 min'
+          },
+          source: 'SeLoger',
+          publishedAt: 'Il y a 2h',
+          url: 'https://www.seloger.com/',
+          address: '14 Avenue Jean Moulin, 69300 Caluire-et-Cuire',
+          gps: '45.7955, 4.8473',
+          photos: [
+            { id: 'ph-1', url: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=800&q=80', source: 'SeLoger' },
+            { id: 'ph-2', url: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80', source: 'Orpi' }
+          ],
+          linkedListings: [
+            { id: 'll-1', agency: 'SeLoger / Guy Hoquet', ref: 'GH-69300-884', price: 349000, url: 'https://www.seloger.com/', date: '2026-12-26', rawText: 'Caluire - Maison familiale 112 m²...' },
+            { id: 'll-2', agency: 'Orpi Caluire', ref: 'ORP-4412', price: 355000, url: 'https://www.orpi.com/', date: '2026-12-27', rawText: 'Exclusivité web 112 m² jardin clos...' }
+          ],
+          memberRatings: { 'Moi': 5, 'Conjoint': 4 },
+          discussion: [
+            { id: 'd-1', author: 'Moi', target: 'Environnement', text: 'Quartier très calme et proche bus C1.', date: '28/12 10:15' },
+            { id: 'd-2', author: 'Conjoint', target: 'Extérieur', text: 'Jardin clos parfait pour les enfants.', date: '28/12 11:30' }
+          ],
+          rawText: 'Caluire - Maison familiale 112 m² sur terrain clos de 380 m². Pièce de vie lumineuse de 42 m² avec cuisine américaine ouverte. 4 chambres dont 1 au rez-de-chaussée, 1 SDB, 1 SDE, 2 WC. DPE C.',
+          image: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=800&q=80',
+          status: 'new',
+          pieces: [
+            { id: 'p-101', name: 'Pièce de vie / Salon', surface: 42, renoCost: 0, comments: [{ author: 'Marie', text: 'Super luminosité plein sud !', date: '28/12 14:20' }] },
+            { id: 'p-102', name: 'Chambre RDC', surface: 13, renoCost: 1500, hasPlacard: true, hasDressing: false, hasPrivateSde: true, hasPrivateSdb: false, comments: [] }
+          ],
+          agency: { name: '', contact: '', phone: '', tax: null, heating: '', notes: '' },
+          visit: { date: '', time: '', rating: 0, pros: '', cons: '' }
+        },
+        {
+          id: 'demo-2',
+          title: 'Maison de ville à rafraîchir avec terrasse sud',
+          city: 'Tassin',
+          price: 355000,
+          surface: 105,
+          land: 260,
+          rooms: 4,
+          sdb: 1,
+          sde: 0,
+          wc: 2,
+          floors: 1,
+          chambreRdc: false,
+          surfacePieceVie: 34,
+          kitchenType: 'Indépendante',
+          needsRefresh: true,
+          dpe: 'C',
+          garden: true,
+          garage: false,
+          pool: false,
+          exterior: {
+            garage: false,
+            garageDetails: '',
+            carport: true,
+            parking: '1 place',
+            petanque: false,
+            pool: false,
+            poolSize: '',
+            poolTreatment: '',
+            poolHeated: false,
+            jacuzzi: false,
+            summerKitchen: false
+          },
+          views: { sea: false, mountain: false },
+          location: {
+            transit: 'Gare Tassin à 6 min',
+            work: '14 km / 22 min',
+            village: '400 m / 5 min à pied',
+            beach: '—',
+            supermarket: '900 m / 3 min'
+          },
+          source: "Bien'ici",
+          publishedAt: 'Hier',
+          url: 'https://www.bienici.com/',
+          rawText: 'Tassin - Maison 4 chambres à rafraîchir, 105 m², cuisine indépendante, 1 SDB, 2 WC, 1 étage. Proche écoles.',
+          image: 'https://images.unsplash.com/photo-1568605114967-8130f3a36994?auto=format&fit=crop&w=800&q=80',
+          status: 'Visite planifiée',
+          pieces: [
+            { id: 'p-201', name: 'Cuisine indépendante', surface: 12, renoCost: 12000, comments: [{ author: 'Thomas', text: 'Possibilité d’ouvrir la cloison sur le salon.', date: '27/12 18:10' }] },
+            { id: 'p-202', name: 'Salle de bain étage', surface: 7, renoCost: 6500, comments: [{ author: 'Marie', text: 'Remplacer la baignoire par une douche.', date: '27/12 18:15' }] },
+            { id: 'p-203', name: 'Salon / Séjour', surface: 34, renoCost: 2500, comments: [] }
+          ],
+          agency: {
+            name: 'Orpi Tassin Centre',
+            contact: 'Claire Martin',
+            phone: '04 78 00 12 34',
+            tax: 1380,
+            heating: 'Pompe à chaleur',
+            notes: 'Toiture révisée en 2022.'
+          },
+          visit: { date: '2026-12-30', time: '14:30', rating: 4, pros: 'Quartier calme, écoles à 5 min.', cons: 'Cuisine et SDB à refaire.' }
+        },
+        {
+          id: 'demo-3',
+          title: 'Belle maison avec potentiel et grand terrain',
+          city: 'Écully',
+          price: 368000,
+          surface: 120,
+          land: 520,
+          rooms: 4,
+          sdb: 1,
+          sde: 1,
+          wc: 2,
+          floors: 1,
+          chambreRdc: true,
+          surfacePieceVie: 45,
+          kitchenType: 'Américaine / Ouverte',
+          needsRefresh: true,
+          dpe: 'D',
+          garden: true,
+          garage: true,
+          pool: true,
+          exterior: {
+            garage: true,
+            garageDetails: 'Double garage 35 m²',
+            carport: true,
+            parking: '4 places ext.',
+            petanque: true,
+            pool: true,
+            poolSize: '8x4m',
+            poolTreatment: 'Sel',
+            poolHeated: true,
+            jacuzzi: true,
+            summerKitchen: true
+          },
+          views: { sea: true, mountain: true },
+          location: {
+            transit: 'Bus à 200 m',
+            work: '18 km / 25 min',
+            village: '1 km / 12 min à pied',
+            beach: '20 km / 25 min',
+            supermarket: '2 km / 5 min'
+          },
+          source: 'Jinka',
+          publishedAt: 'Il y a 2 jours',
+          url: 'https://www.jinka.fr/',
+          rawText: 'Écully - Belle maison 120 m² avec piscine et terrain 520 m². 4 chambres dont 1 au RDC, 1 SDB, 1 SDE, 2 WC, cuisine américaine.',
+          image: 'https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&w=800&q=80',
+          status: 'Visité',
+          pieces: [
+            { id: 'p-301', name: 'Salon / Cuisine US', surface: 45, renoCost: 4000, comments: [] },
+            { id: 'p-302', name: 'Suite parentale RDC', surface: 16, renoCost: 8000, hasPlacard: false, hasDressing: true, hasPrivateSde: false, hasPrivateSdb: true, comments: [] }
+          ],
+          agency: {
+            name: 'Century 21 Ouest',
+            contact: 'Marc Dubois',
+            phone: '04 72 11 22 33',
+            tax: 1650,
+            heating: 'Chaudière gaz',
+            notes: 'Peintures et sols étage à prévoir.'
+          },
+          visit: { date: '2026-12-27', time: '10:00', rating: 5, pros: 'Piscine, grand terrain arboré, volumes.', cons: 'Rafraîchissement à chiffrer.' }
+        }
+      ];
+
+      const SIMULATED_POOL = [
+        {
+          title: 'Maison contemporaine RT2012 sans travaux',
+          city: 'Lyon',
+          price: 358000,
+          surface: 104,
+          land: 310,
+          rooms: 3,
+          sdb: 1,
+          sde: 1,
+          wc: 2,
+          floors: 1,
+          chambreRdc: false,
+          surfacePieceVie: 39,
+          kitchenType: 'Américaine / Ouverte',
+          needsRefresh: false,
+          dpe: 'A',
+          garden: true,
+          garage: true,
+          pool: false,
+          source: 'SeLoger',
+          url: 'https://www.seloger.com/',
+          rawText: 'Lyon - Maison RT2012 de 104 m², pièce de vie 39 m² avec cuisine américaine, 3 chambres, 1 SDB, 1 SDE, 2 WC.',
+          image: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80',
+          pieces: []
+        }
+      ];
+
+      // --- Helpers sécurisés ---
+      function clone(obj) { try { return JSON.parse(JSON.stringify(obj)); } catch { return obj; } }
+      function safeRead(key, fallback) {
+        try {
+          const raw = window.localStorage.getItem(key);
+          if (!raw) return clone(fallback);
+          const parsed = JSON.parse(raw);
+          return parsed !== null && parsed !== undefined ? parsed : clone(fallback);
+        } catch { return clone(fallback); }
+      }
+      function safeWrite(key, value) { try { window.localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } }
+      function safeReadStr(key) { try { return window.localStorage.getItem(key) || ''; } catch { return ''; } }
+      function safeWriteStr(key, val) { try { window.localStorage.setItem(key, val); } catch {} }
+      function safeRemove(key) { try { window.localStorage.removeItem(key); } catch {} }
+      function refreshIcons() { try { if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons(); } catch {} }
+      function escapeHtml(str) {
+        return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+      }
+      function formatEur(n) {
+        if (n === null || n === undefined || isNaN(n)) return '—';
+        return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n);
+      }
+      function showToast(msg) {
+        const toast = document.getElementById('toast');
+        const msgEl = document.getElementById('toast-msg');
+        if (!toast || !msgEl) return;
+        msgEl.textContent = msg;
+        toast.classList.remove('hidden');
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(() => toast.classList.add('hidden'), 3500);
+      }
+
+      // --- État global ---
+      let criteria = safeRead(STORAGE_KEYS.criteria, DEFAULT_CRITERIA);
+      let properties = safeRead(STORAGE_KEYS.props, DEFAULT_PROPERTIES);
+      let compareIds = safeRead(STORAGE_KEYS.compare, ['demo-2', 'demo-3']);
+      if (!Array.isArray(properties)) properties = clone(DEFAULT_PROPERTIES);
+      if (!Array.isArray(compareIds)) compareIds = [];
+      let currentNewFilter = 'all';
+      let currentTrackedFilter = 'all';
+      let pendingImportedPieces = [];
+      let editingPieces = [];
+      let editingPhotos = [];
+      let editingLinkedListings = [];
+      let editingMemberRatings = {};
+      let editingDiscussion = [];
+      let currentDiscussionFilter = 'all';
+
+      let deferredInstallPrompt = null;
+      let supabaseClient = null;
+      let supabaseChannel = null;
+      let isCloudConnected = false;
+      let pendingImportedExtras = {};
+      let pendingMergeIds = [];
+
+      function saveState() {
+        const results = [
+          safeWrite(STORAGE_KEYS.criteria, criteria),
+          safeWrite(STORAGE_KEYS.props, properties),
+          safeWrite(STORAGE_KEYS.compare, compareIds)
+        ];
+        // Différé pour ne pas être masqué par le message de succès de l'action en cours.
+        if (results.includes(false)) setTimeout(() => showToast('Sauvegarde locale impossible : stockage plein ou bloqué. Retirez des photos importées.'), 0);
+      }
+
+      function isBedroomPiece(pc) {
+        return /\bchambres?\b|\bch\b|\bch\d|\bsuite\b/.test(normalize(pc?.name));
+      }
+
+      function getActiveUser() {
+        const val = (document.getElementById('active-user-input')?.value || safeReadStr(STORAGE_KEYS.activeUser) || 'Famille').trim();
+        return val || 'Famille';
+      }
+
+      function computeMajCost(prop) {
+        const pieces = Array.isArray(prop?.pieces) ? prop.pieces : [];
+        return pieces.reduce((sum, pc) => sum + (Number(pc.renoCost) || 0), 0);
+      }
+
+      function computeFamilyRating(prop) {
+        const ratings = prop?.memberRatings || {};
+        const entries = Object.entries(ratings).filter(([, v]) => Number(v) > 0);
+        if (entries.length === 0) return { avg: 0, count: 0, entries: [] };
+        const sum = entries.reduce((s, [, v]) => s + Number(v), 0);
+        return { avg: sum / entries.length, count: entries.length, entries };
+      }
+
+      function computePriceCorrelation(list) {
+        const arr = (Array.isArray(list) ? list : []).filter(l => Number(l.price) > 0);
+        if (arr.length < 2) return null;
+        const prices = arr.map(l => Number(l.price));
+        const min = Math.min(...prices);
+        const max = Math.max(...prices);
+        const diff = max - min;
+        const pct = min > 0 ? Math.round((diff / min) * 100) : 0;
+        return { min, max, diff, pct, count: arr.length };
+      }
+
+      function extractImageUrlsFromText(text) {
+        const matches = String(text || '').match(/https?:\/\/[^\s"'<>]+\.(?:jpg|jpeg|png|webp|avif)(?:\?[^\s"'<>]*)?/gi);
+        return matches ? [...new Set(matches)] : [];
+      }
+
+      function buildMapsUrls(propOrAddr, gps) {
+        const q = (typeof propOrAddr === 'string' ? propOrAddr : (propOrAddr?.gps || propOrAddr?.address || propOrAddr?.city || '')).trim();
+        const finalQ = (gps && gps.trim()) ? gps.trim() : q;
+        if (!finalQ) return { embed: '', maps: '#', earth: '#' };
+        const enc = encodeURIComponent(finalQ);
+        return {
+          embed: `https://maps.google.com/maps?q=${enc}&t=&z=15&ie=UTF8&iwloc=&output=embed`,
+          maps: `https://www.google.com/maps/search/?api=1&query=${enc}`,
+          earth: `https://earth.google.com/web/search/${enc}`
+        };
+      }
+
+      function renderBedroomBadges(pc) {
+        if (!pc) return '';
+        const badges = [];
+        if (pc.hasPlacard) badges.push('<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">Placard</span>');
+        if (pc.hasDressing) badges.push('<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">Dressing</span>');
+        if (pc.hasPrivateSde) badges.push('<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">SDE privée</span>');
+        if (pc.hasPrivateSdb) badges.push('<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">SDB privée</span>');
+        return badges.join('');
+      }
+
+      function summarizeBedroomFeatures(prop) {
+        const bedrooms = (Array.isArray(prop?.pieces) ? prop.pieces : []).filter(isBedroomPiece);
+        if (bedrooms.length === 0) return '—';
+        const counts = {
+          placard: bedrooms.filter(b => b.hasPlacard).length,
+          dressing: bedrooms.filter(b => b.hasDressing).length,
+          sde: bedrooms.filter(b => b.hasPrivateSde).length,
+          sdb: bedrooms.filter(b => b.hasPrivateSdb).length
+        };
+        const parts = [];
+        if (counts.placard) parts.push(`${counts.placard} placard(s)`);
+        if (counts.dressing) parts.push(`${counts.dressing} dressing(s)`);
+        if (counts.sde) parts.push(`${counts.sde} SDE priv.`);
+        if (counts.sdb) parts.push(`${counts.sdb} SDB priv.`);
+        return parts.length ? parts.join(' • ') : 'Aucun précisé';
+      }
+
+      function normalize(str) {
+        return String(str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+      }
+
+      function evaluateMatch(prop) {
+        const reasons = [];
+        let isExact = true, isOut = false;
+        const maxBudgetExact = Number(criteria.budget) || 0;
+        const maxBudgetTol = maxBudgetExact * (1 + (Number(criteria.budgetTol) || 0) / 100);
+        if (prop.price > maxBudgetTol) { isOut = true; isExact = false; reasons.push(`Budget dépassé (${formatEur(prop.price)})`); }
+        else if (prop.price > maxBudgetExact) { isExact = false; reasons.push(`+${Math.round(((prop.price - maxBudgetExact) / maxBudgetExact) * 100)}% du budget`); }
+
+        const minSurfExact = Number(criteria.surface) || 0;
+        const minSurfTol = minSurfExact * (1 - (Number(criteria.surfaceTol) || 0) / 100);
+        if (prop.surface < minSurfTol) { isOut = true; isExact = false; reasons.push(`Surface insuffisante (${prop.surface} m²)`); }
+        else if (prop.surface < minSurfExact) { isExact = false; reasons.push(`-${Math.round(minSurfExact - prop.surface)} m²`); }
+
+        const minRooms = Number(criteria.rooms) || 1;
+        if ((prop.rooms || 0) < minRooms - 1) { isOut = true; isExact = false; reasons.push(`${prop.rooms} ch. (min ${minRooms})`); }
+        else if ((prop.rooms || 0) < minRooms) { isExact = false; reasons.push('1 ch. en moins'); }
+
+        const pCity = normalize(prop.city);
+        const exactCities = (criteria.cities || []).map(normalize).filter(Boolean);
+        const neighCities = (criteria.neighborCities || []).map(normalize).filter(Boolean);
+        const inExactCity = exactCities.length === 0 || exactCities.some(c => pCity.includes(c) || c.includes(pCity));
+        const inNeighCity = neighCities.some(c => pCity.includes(c) || c.includes(pCity));
+        if (!inExactCity) {
+          if (inNeighCity) { isExact = false; reasons.push(`Limitrophe (${prop.city})`); }
+          else { isOut = true; isExact = false; reasons.push(`Hors secteur (${prop.city})`); }
+        }
+
+        if (isOut) return { tier: 'out', label: 'Hors critères', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200', reasons };
+        if (isExact) return { tier: 'exact', label: 'Critères exacts', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200', reasons: [] };
+        return { tier: 'neighbor', label: 'Voisin', badgeClass: 'bg-amber-50 text-amber-700 border-amber-200', reasons };
+      }
+
+      // --- Navigation ---
+      function switchTab(tabName) {
+        const tabs = ['new', 'tracked', 'compare', 'criteria'];
+        const target = tabs.includes(tabName) ? tabName : 'new';
+        tabs.forEach(t => {
+          document.getElementById('tab-' + t)?.classList.toggle('hidden', t !== target);
+          const btn = document.getElementById('tab-btn-' + t);
+          if (btn) btn.className = (t === target ? 'tab-active' : 'tab-inactive') + ' py-3 text-sm whitespace-nowrap inline-flex items-center gap-2 transition cursor-pointer shrink-0';
+        });
+        if (target === 'criteria') loadCriteriaForm();
+        refreshIcons();
+      }
+
+      function renderAll() {
+        updateBadges();
+        renderNewListings();
+        renderTrackedList();
+        renderCompare();
+        refreshIcons();
+      }
+
+      function updateBadges() {
+        const newCount = properties.filter(p => p.status === 'new' && evaluateMatch(p).tier !== 'out').length;
+        const trackedCount = properties.filter(p => !['new', 'rejected'].includes(p.status)).length;
+        compareIds = compareIds.filter(id => properties.some(p => p.id === id && !['new', 'rejected'].includes(p.status)));
+        document.getElementById('badge-new').textContent = newCount;
+        document.getElementById('badge-tracked').textContent = trackedCount;
+        document.getElementById('badge-compare').textContent = compareIds.length;
+        document.getElementById('summary-criteria-text').textContent =
+          `≤ ${formatEur(criteria.budget)} (+${criteria.budgetTol}%) • ≥ ${criteria.surface} m² • ${criteria.rooms}+ ch. • ${(criteria.cities || []).join(', ')}`;
+      }
+
+      function renderNewListings() {
+        const grid = document.getElementById('new-listings-grid');
+        if (!grid) return;
+        const showOut = !!document.getElementById('toggle-show-out')?.checked;
+        const allNew = properties.filter(p => p.status === 'new');
+        document.getElementById('count-out-of-criteria').textContent = allNew.filter(p => evaluateMatch(p).tier === 'out').length;
+
+        const filtered = allNew.filter(p => {
+          const tier = evaluateMatch(p).tier;
+          if (!showOut && tier === 'out') return false;
+          if (currentNewFilter === 'exact') return tier === 'exact';
+          if (currentNewFilter === 'neighbor') return tier === 'neighbor';
+          return true;
+        });
+
+        if (filtered.length === 0) {
+          grid.innerHTML = `
+            <div class="col-span-full bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center space-y-3">
+              <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 mx-auto flex items-center justify-center">
+                <i data-lucide="sparkles" class="w-6 h-6"></i>
+              </div>
+              <h3 class="text-sm font-bold text-slate-900">Aucune nouvelle annonce dans ce filtre</h3>
+              <button type="button" data-action="open-import" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-4 py-2 rounded-xl transition cursor-pointer">Importer URL / Texte avec IA</button>
+            </div>`;
+          refreshIcons();
+          return;
+        }
+
+        grid.innerHTML = filtered.map(p => {
+          const match = evaluateMatch(p);
+          const majCost = computeMajCost(p);
+          const priceSqm = p.surface > 0 ? Math.round(p.price / p.surface) : 0;
+          const fam = computeFamilyRating(p);
+          const llCount = Array.isArray(p.linkedListings) ? p.linkedListings.length : 0;
+          return `
+            <article class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition flex flex-col">
+              <div class="relative h-44 bg-slate-100 overflow-hidden">
+                <img src="${escapeHtml(p.image || (p.photos?.[0]?.url || ''))}" alt="${escapeHtml(p.title)}" class="w-full h-full object-cover" onerror="this.onerror=null;this.src='https://placehold.co/600x360/e2e8f0/475569?text=ImmoTrack';" />
+                <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                  <span class="text-[11px] font-bold px-2.5 py-1 rounded-full border shadow-sm backdrop-blur-sm ${match.badgeClass}">${match.label}</span>
+                  ${p.needsRefresh ? `<span class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200">À rafraîchir</span>` : ''}
+                  ${llCount > 1 ? `<span class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-indigo-600 text-white shadow-sm">${llCount} annonces</span>` : ''}
+                </div>
+                <span class="absolute bottom-3 right-3 text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-white/90 text-slate-700 shadow-sm">DPE ${escapeHtml(p.dpe || 'C')}</span>
+              </div>
+
+              <div class="p-4 flex-1 flex flex-col space-y-3">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <h3 class="text-sm font-bold text-slate-900 line-clamp-1">${escapeHtml(p.title)}</h3>
+                    <p class="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5">
+                      <span>${escapeHtml(p.city)} • ${escapeHtml(p.source || 'Web')}</span>
+                      ${fam.count > 0 ? `<span class="text-amber-600 font-bold">★ ${fam.avg.toFixed(1)}</span>` : ''}
+                    </p>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <p class="text-base font-extrabold text-indigo-600 leading-none">${formatEur(p.price)}</p>
+                    <p class="text-[11px] text-slate-400 mt-1">${priceSqm} €/m²</p>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                  <strong>${p.surface} m²</strong> • ${p.rooms} ch. • ${p.sdb || 0} SDB • ${p.sde || 0} SDE • ${p.wc || 0} WC
+                  ${p.chambreRdc ? `<span class="text-indigo-700 font-semibold">• Ch. RDC</span>` : ''}
+                  ${p.surfacePieceVie ? `<span>• Vie ${p.surfacePieceVie} m²</span>` : ''}
+                  ${p.kitchenType && p.kitchenType !== 'Non précisé' ? `<span>• Cuisine ${escapeHtml(p.kitchenType.split(' ')[0])}</span>` : ''}
+                </div>
+
+                ${majCost > 0 ? `<p class="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200/70">Coût de MAJ estimé : +${formatEur(majCost)}</p>` : ''}
+
+                <div class="pt-2 mt-auto flex items-center gap-2">
+                  <button type="button" data-action="keep" data-id="${escapeHtml(p.id)}" class="flex-1 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold py-2.5 px-3 rounded-xl transition inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                    <i data-lucide="bookmark-plus" class="w-3.5 h-3.5 text-indigo-400"></i> Retenir
+                  </button>
+                  <button type="button" data-action="open-detail" data-id="${escapeHtml(p.id)}" title="Voir pièces & texte" class="p-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl transition cursor-pointer">
+                    <i data-lucide="layout-list" class="w-3.5 h-3.5"></i>
+                  </button>
+                  ${p.url ? `<a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" title="Voir l'annonce originale" class="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>` : ''}
+                  <button type="button" data-action="reject" data-id="${escapeHtml(p.id)}" title="Masquer" class="p-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition cursor-pointer">
+                    <i data-lucide="eye-off" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+              </div>
+            </article>`;
+        }).join('');
+        refreshIcons();
+      }
+
+      const STATUS_STYLES = {
+        'À contacter': 'bg-slate-100 text-slate-700 border-slate-200',
+        "En attente d'infos": 'bg-amber-50 text-amber-700 border-amber-200',
+        'Visite planifiée': 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        'Visité': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        'Offre faite': 'bg-purple-50 text-purple-700 border-purple-200',
+        'Écarté': 'bg-rose-50 text-rose-700 border-rose-200'
+      };
+
+      function renderTrackedList() {
+        const listEl = document.getElementById('tracked-list');
+        const filtersEl = document.getElementById('tracked-status-filters');
+        if (!listEl || !filtersEl) return;
+
+        const tracked = properties.filter(p => !['new', 'rejected'].includes(p.status));
+        document.getElementById('kpi-total-tracked').textContent = tracked.length;
+        document.getElementById('kpi-planned-visits').textContent = tracked.filter(p => p.status === 'Visite planifiée' || p.visit?.date).length;
+        const avgSqm = tracked.length > 0 ? Math.round(tracked.reduce((s, p) => s + (p.surface > 0 ? p.price / p.surface : 0), 0) / tracked.length) : 0;
+        document.getElementById('kpi-avg-sqm').textContent = avgSqm ? `${avgSqm} €` : '—';
+        const bestRating = tracked.reduce((m, p) => Math.max(m, Number(p.visit?.rating || 0)), 0);
+        document.getElementById('kpi-best-rating').textContent = bestRating ? `${bestRating} / 5` : '—';
+
+        const statuses = ['all', 'À contacter', "En attente d'infos", 'Visite planifiée', 'Visité', 'Offre faite', 'Écarté'];
+        filtersEl.innerHTML = statuses.map(st => {
+          const active = currentTrackedFilter === st;
+          return `<button type="button" data-action="filter-tracked" data-status="${escapeHtml(st)}" class="text-xs font-semibold px-3 py-1.5 rounded-xl border transition cursor-pointer ${active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}">${st === 'all' ? 'Tous' : escapeHtml(st)}</button>`;
+        }).join('');
+
+        const visible = tracked.filter(p => currentTrackedFilter === 'all' || p.status === currentTrackedFilter);
+        if (visible.length === 0) {
+          listEl.innerHTML = `<div class="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center text-xs text-slate-500">Aucun bien retenu pour ce statut.</div>`;
+          return;
+        }
+
+        listEl.innerHTML = visible.map(p => {
+          const badge = STATUS_STYLES[p.status] || STATUS_STYLES['À contacter'];
+          const inComp = compareIds.includes(p.id);
+          const majCost = computeMajCost(p);
+          const totalCost = (p.price || 0) + majCost;
+          const piecesCount = (p.pieces || []).length;
+          return `
+            <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm hover:shadow-md transition flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div class="flex items-start gap-3.5 min-w-0">
+                <img src="${escapeHtml(p.image || '')}" alt="" class="w-20 h-20 rounded-xl object-cover bg-slate-100 shrink-0" onerror="this.onerror=null;this.src='https://placehold.co/160x160/e2e8f0/475569?text=Immo';" />
+                <div class="min-w-0 space-y-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${badge}">${escapeHtml(p.status)}</span>
+                    ${p.needsRefresh ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">À rafraîchir</span>` : ''}
+                    ${p.visit?.rating > 0 ? `<span class="text-[11px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full">★ ${p.visit.rating}/5</span>` : ''}
+                  </div>
+                  <h3 class="text-sm font-bold text-slate-900 truncate">${escapeHtml(p.title)}</h3>
+                  <p class="text-xs text-slate-600">${escapeHtml(p.city)} • ${p.surface} m² • ${p.rooms} ch. • ${p.sdb || 0} SDB / ${p.sde || 0} SDE / ${p.wc || 0} WC • ${piecesCount} pièce(s) détaillée(s)</p>
+                  <p class="text-xs text-slate-500">
+                    Prix : <strong class="text-slate-800">${formatEur(p.price)}</strong>
+                    ${majCost > 0 ? ` + MAJ <strong class="text-amber-600">${formatEur(majCost)}</strong> = <strong class="text-indigo-700">${formatEur(totalCost)}</strong>` : ''}
+                  </p>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                ${p.url ? `<a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"><i data-lucide="external-link" class="w-3.5 h-3.5"></i> Annonce</a>` : ''}
+                <button type="button" data-action="toggle-compare" data-id="${escapeHtml(p.id)}" class="text-xs font-semibold px-3 py-2 rounded-xl border transition inline-flex items-center gap-1.5 cursor-pointer ${inComp ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}">
+                  <i data-lucide="columns-3" class="w-3.5 h-3.5"></i> ${inComp ? 'Comparé' : 'Comparer'}
+                </button>
+                <button type="button" data-action="open-detail" data-id="${escapeHtml(p.id)}" class="bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-4 py-2 rounded-xl transition cursor-pointer">
+                  Pièces & Fiche
+                </button>
+              </div>
+            </div>`;
+        }).join('');
+        refreshIcons();
+      }
+
+      function renderCompare() {
+        const selector = document.getElementById('compare-selector');
+        const container = document.getElementById('compare-table-container');
+        const label = document.getElementById('compare-count-label');
+        if (!selector || !container || !label) return;
+
+        const tracked = properties.filter(p => !['new', 'rejected'].includes(p.status));
+        const selected = compareIds.map(id => tracked.find(p => p.id === id)).filter(Boolean);
+        label.textContent = `${selected.length} / 4 sélectionnés`;
+
+        if (tracked.length === 0) {
+          selector.innerHTML = `<p class="text-xs text-slate-500">Retenez au moins un bien pour utiliser le comparateur.</p>`;
+          container.innerHTML = '';
+          return;
+        }
+
+        selector.innerHTML = tracked.map(p => {
+          const active = compareIds.includes(p.id);
+          return `<button type="button" data-action="toggle-compare" data-id="${escapeHtml(p.id)}" class="text-xs font-semibold px-3 py-1.5 rounded-xl border transition cursor-pointer ${active ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'}">${escapeHtml(p.city)} — ${formatEur(p.price)}</button>`;
+        }).join('');
+
+        if (selected.length === 0) {
+          container.innerHTML = `<div class="p-8 text-center text-xs text-slate-500">Sélectionnez jusqu'à 4 biens ci-dessus.</div>`;
+          return;
+        }
+
+        const rows = [
+          { label: 'Ville', render: p => escapeHtml(p.city) },
+          { label: 'Prix affiché', render: p => `<strong>${formatEur(p.price)}</strong>` },
+          { label: 'Coût de MAJ (rénovation pièces)', render: p => `<strong class="text-amber-600">${formatEur(computeMajCost(p))}</strong>` },
+          { label: 'Coût global (Prix + MAJ)', render: p => `<strong class="text-indigo-700">${formatEur((p.price || 0) + computeMajCost(p))}</strong>` },
+          { label: 'Prix / m²', render: p => p.surface > 0 ? `${Math.round(p.price / p.surface)} €/m²` : '—' },
+          { label: 'Surface habitable / Terrain', render: p => `${p.surface} m² / ${p.land || 0} m²` },
+          { label: 'Chambres', render: p => p.rooms },
+          { label: 'SDB / SDE / WC', render: p => `${p.sdb || 0} SDB • ${p.sde || 0} SDE • ${p.wc || 0} WC` },
+          { label: 'Étages / Chambre RDC', render: p => `${p.floors ?? '—'} ét. • RDC : ${p.chambreRdc ? '<strong class="text-emerald-700">Oui</strong>' : 'Non'}` },
+          { label: 'Équipements chambres', render: p => escapeHtml(summarizeBedroomFeatures(p)) },
+          { label: 'Pièce de vie (m²)', render: p => p.surfacePieceVie ? `${p.surfacePieceVie} m²` : '—' },
+          { label: 'Cuisine', render: p => escapeHtml(p.kitchenType || 'Non précisé') },
+          { label: 'Extérieur & Stationnement', render: p => {
+            const ex = p.exterior || {};
+            const parts = [];
+            if (ex.garage || p.garage) parts.push(`Garage${ex.garageDetails ? ` (${escapeHtml(ex.garageDetails)})` : ''}`);
+            if (ex.carport) parts.push('Carport');
+            if (ex.parking) parts.push(`Parking: ${escapeHtml(ex.parking)}`);
+            if (ex.petanque) parts.push('Pétanque');
+            if (ex.pool || p.pool) {
+              const pInfo = [ex.poolSize, ex.poolTreatment, ex.poolHeated ? 'chauffée' : ''].filter(Boolean).join(', ');
+              parts.push(`Piscine${pInfo ? ` (${escapeHtml(pInfo)})` : ''}`);
+            }
+            if (ex.jacuzzi) parts.push('Jacuzzi/Spa');
+            if (ex.summerKitchen) parts.push("Cuisine d'été");
+            return parts.length ? parts.join(' • ') : '—';
+          }},
+          { label: 'Vues', render: p => {
+            const v = p.views || {};
+            const parts = [];
+            if (v.sea) parts.push('<span class="text-sky-700 font-semibold">Mer</span>');
+            if (v.mountain) parts.push('<span class="text-emerald-700 font-semibold">Montagne</span>');
+            return parts.length ? parts.join(' • ') : '—';
+          }},
+          { label: 'Transports & Trajets', render: p => {
+            const loc = p.location || {};
+            const parts = [];
+            if (loc.transit) parts.push(`<strong>Transports:</strong> ${escapeHtml(loc.transit)}`);
+            if (loc.work) parts.push(`<strong>Travail:</strong> ${escapeHtml(loc.work)}`);
+            if (loc.village) parts.push(`<strong>Village:</strong> ${escapeHtml(loc.village)}`);
+            if (loc.beach) parts.push(`<strong>Plage:</strong> ${escapeHtml(loc.beach)}`);
+            if (loc.supermarket) parts.push(`<strong>Supermarché:</strong> ${escapeHtml(loc.supermarket)}`);
+            return parts.length ? parts.join('<br/>') : '—';
+          }},
+          { label: 'À rafraîchir', render: p => p.needsRefresh ? '<span class="text-amber-700 font-bold">Oui</span>' : 'Non' },
+          { label: 'Note famille (moy.)', render: p => {
+            const fam = computeFamilyRating(p);
+            return fam.count > 0 ? `<span class="font-bold text-amber-600">★ ${fam.avg.toFixed(1)}/5</span> <span class="text-[10px] text-slate-500">(${fam.count} avis)</span>` : '—';
+          }},
+          { label: 'Note globale (visite)', render: p => p.visit?.rating ? `<span class="font-bold text-amber-600">★ ${p.visit.rating}/5</span>` : '—' }
+        ];
+
+        container.innerHTML = `
+          <table class="w-full text-left border-collapse min-w-[640px]">
+            <thead>
+              <tr class="border-b border-slate-200 bg-slate-50">
+                <th class="p-3.5 text-xs font-bold uppercase tracking-wider text-slate-500 w-48">Critère</th>
+                ${selected.map(p => `<th class="p-3.5 text-xs font-bold text-slate-900 min-w-[180px]">${escapeHtml(p.title)}</th>`).join('')}
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 text-xs text-slate-700">
+              ${rows.map(r => `<tr><td class="p-3.5 font-semibold text-slate-500 bg-slate-50/50">${r.label}</td>${selected.map(p => `<td class="p-3.5">${r.render(p)}</td>`).join('')}</tr>`).join('')}
+            </tbody>
+          </table>`;
+      }
+
+      // --- Critères & Gemini Key ---
+      function updateGeminiBadge() {
+        const key = safeReadStr(STORAGE_KEYS.geminiKey);
+        const badge = document.getElementById('gemini-status-badge');
+        if (!badge) return;
+        if (key) {
+          badge.className = 'inline-flex items-center gap-1.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1 rounded-full';
+          badge.textContent = 'Clé IA configurée';
+        } else {
+          badge.className = 'inline-flex items-center gap-1.5 text-xs font-semibold bg-slate-100 text-slate-600 px-3 py-1 rounded-full';
+          badge.textContent = 'Non configuré';
+        }
+      }
+
+      function loadCriteriaForm() {
+        document.getElementById('crit-budget').value = criteria.budget || 360000;
+        document.getElementById('crit-budget-tol').value = criteria.budgetTol ?? 10;
+        document.getElementById('label-budget-tol').textContent = '+' + (criteria.budgetTol ?? 10) + '%';
+        document.getElementById('crit-surface').value = criteria.surface || 100;
+        document.getElementById('crit-surface-tol').value = criteria.surfaceTol ?? 15;
+        document.getElementById('label-surface-tol').textContent = '-' + (criteria.surfaceTol ?? 15) + '%';
+        document.getElementById('crit-land').value = criteria.land || 0;
+        document.getElementById('crit-rooms').value = criteria.rooms || 3;
+        document.getElementById('crit-cities').value = (criteria.cities || []).join(', ');
+        document.getElementById('crit-neighbor-cities').value = (criteria.neighborCities || []).join(', ');
+        document.getElementById('gemini-api-key-input').value = safeReadStr(STORAGE_KEYS.geminiKey);
+        updateGeminiBadge();
+      }
+
+      // --- Gestion Pièce par Pièce dans la modale Détail ---
+      function updateDetailFinancialSummary() {
+        const id = document.getElementById('dm-id').value;
+        const prop = properties.find(x => x.id === id);
+        const price = prop ? (Number(prop.price) || 0) : 0;
+        const maj = editingPieces.reduce((s, pc) => s + (Number(pc.renoCost) || 0), 0);
+        document.getElementById('dm-summary-price').textContent = formatEur(price);
+        document.getElementById('dm-summary-maj').textContent = formatEur(maj);
+        document.getElementById('dm-summary-total').textContent = formatEur(price + maj);
+      }
+
+      function renderDetailPieces() {
+        const container = document.getElementById('dm-pieces-container');
+        if (!container) return;
+        updateDetailFinancialSummary();
+
+        if (editingPieces.length === 0) {
+          container.innerHTML = `<div class="border border-dashed border-slate-300 rounded-xl p-5 text-center text-xs text-slate-500">Aucune pièce ajoutée. Cliquez sur « Ajouter une pièce » pour détailler les m², les coûts de rénovation et les commentaires famille.</div>`;
+          return;
+        }
+
+        container.innerHTML = editingPieces.map((pc, idx) => `
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+              <div class="sm:col-span-5">
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nom de la pièce</label>
+                <input type="text" value="${escapeHtml(pc.name)}" data-piece-idx="${idx}" data-piece-field="name" placeholder="Ex: Cuisine, Salon, Ch. 1" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold" />
+              </div>
+              <div class="sm:col-span-3">
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Surface (m²)</label>
+                <input type="number" step="any" min="0" value="${pc.surface || ''}" data-piece-idx="${idx}" data-piece-field="surface" placeholder="m²" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs" />
+              </div>
+              <div class="sm:col-span-3">
+                <label class="block text-[11px] font-semibold text-amber-700 mb-1">Rénovation (€)</label>
+                <input type="number" step="any" min="0" value="${pc.renoCost || 0}" data-piece-idx="${idx}" data-piece-field="renoCost" placeholder="0" class="w-full bg-white border border-amber-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-amber-700" />
+              </div>
+              <div class="sm:col-span-1 flex justify-end">
+                <button type="button" data-action="remove-piece" data-idx="${idx}" title="Supprimer cette pièce" class="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition cursor-pointer">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            ${isBedroomPiece(pc) ? `
+            <div class="space-y-1.5 pt-2 border-t border-slate-200/70">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 mr-1">Équipements chambre :</span>
+                ${renderBedroomBadges(pc) || '<span class="text-[10px] text-slate-400">Aucun équipement coché</span>'}
+              </div>
+              <div class="flex flex-wrap gap-x-4 gap-y-1.5 pt-0.5 text-[11px] font-medium text-slate-700">
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" ${pc.hasPlacard ? 'checked' : ''} data-piece-idx="${idx}" data-piece-field="hasPlacard" class="rounded text-indigo-600 focus:ring-indigo-500" />
+                  <span>Placard</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" ${pc.hasDressing ? 'checked' : ''} data-piece-idx="${idx}" data-piece-field="hasDressing" class="rounded text-purple-600 focus:ring-purple-500" />
+                  <span>Dressing</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" ${pc.hasPrivateSde ? 'checked' : ''} data-piece-idx="${idx}" data-piece-field="hasPrivateSde" class="rounded text-sky-600 focus:ring-sky-500" />
+                  <span>SDE privée</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" ${pc.hasPrivateSdb ? 'checked' : ''} data-piece-idx="${idx}" data-piece-field="hasPrivateSdb" class="rounded text-emerald-600 focus:ring-emerald-500" />
+                  <span>SDB privée</span>
+                </label>
+              </div>
+            </div>
+            ` : ''}
+
+            <!-- Commentaires par utilisateur -->
+            <div class="space-y-1.5 pt-2 border-t border-slate-200/70">
+              ${(pc.comments || []).map(c => `
+                <div class="bg-white border border-slate-200/70 rounded-lg px-2.5 py-1.5 text-[11px] flex flex-wrap justify-between gap-1">
+                  <span><strong class="text-indigo-700">${escapeHtml(c.author)} :</strong> ${escapeHtml(c.text)}</span>
+                  <span class="text-slate-400">${escapeHtml(c.date || '')}</span>
+                </div>
+              `).join('')}
+              <div class="flex gap-2 pt-1">
+                <input type="text" id="piece-comment-input-${idx}" placeholder="Commentaire (${escapeHtml(getActiveUser())})..." class="flex-1 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500" />
+                <button type="button" data-action="add-piece-comment" data-idx="${idx}" class="bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-semibold px-3 py-1.5 rounded-lg transition cursor-pointer shrink-0">
+                  Ajouter
+                </button>
+              </div>
+            </div>
+          </div>
+        `).join('');
+        refreshIcons();
+      }
+
+      // --- Import intelligent (Regex & Agent IA Gemini) ---
+      function openSmartImportModal() {
+        document.getElementById('smart-import-form').reset();
+        pendingImportedPieces = [];
+        pendingImportedExtras = {};
+        document.getElementById('si-source-badge').classList.add('hidden');
+        document.getElementById('si-ai-pieces-preview').classList.add('hidden');
+        document.getElementById('si-match-preview').innerHTML = 'Renseignez au moins le prix, la surface et la ville pour évaluer la compatibilité en temps réel.';
+        document.getElementById('smart-import-modal').classList.remove('hidden');
+        refreshIcons();
+      }
+
+      // Annonce reçue depuis le menu « Partager » d'Android (share_target du manifest)
+      function handleSharedListing() {
+        const params = new URLSearchParams(window.location.search);
+        const title = (params.get('title') || '').trim();
+        const text = (params.get('text') || '').trim();
+        const sharedUrl = (params.get('url') || '').trim();
+        if (!title && !text && !sharedUrl) return;
+        // Évite de rouvrir l'import à chaque rechargement de la page.
+        window.history.replaceState(null, '', window.location.pathname);
+
+        // Android place le plus souvent le lien dans le texte plutôt que dans « url ».
+        const found = (sharedUrl + ' ' + text).match(/https?:\/\/[^\s"'<>]+/i)?.[0] || '';
+        const link = found.replace(/[).,;!]+$/, '');
+        const rawText = (link ? text.replace(link, '') : text).trim();
+
+        openSmartImportModal();
+        document.getElementById('si-url').value = link;
+        document.getElementById('si-raw-text').value = rawText;
+        document.getElementById('si-title').value = title.slice(0, 70);
+        analyzeSmartUrl(false);
+        if (rawText) analyzeSmartText();
+        showToast(rawText ? 'Annonce reçue : vérifiez les informations.' : "Lien reçu : collez aussi le texte de l'annonce pour remplir la fiche.");
+      }
+
+      function closeSmartImportModal() {
+        document.getElementById('smart-import-modal').classList.add('hidden');
+      }
+
+      function analyzeSmartUrl(showMsg) {
+        const url = (document.getElementById('si-url').value || '').trim();
+        const badge = document.getElementById('si-source-badge');
+        if (!url) return;
+        let source = 'Import Web';
+        const lower = url.toLowerCase();
+        if (lower.includes('leboncoin')) source = 'LeBonCoin';
+        else if (lower.includes('seloger')) source = 'SeLoger';
+        else if (lower.includes('bienici')) source = "Bien'ici";
+        else if (lower.includes('jinka')) source = 'Jinka';
+        else if (lower.includes('pap.fr')) source = 'PAP';
+        document.getElementById('si-source').value = source;
+        badge.textContent = source + ' détecté';
+        badge.classList.remove('hidden');
+        if (showMsg) showToast(`Source détectée : ${source}.`);
+      }
+
+      function analyzeSmartText() {
+        const text = document.getElementById('si-raw-text').value || '';
+        if (!text.trim()) return;
+        const priceMatch = text.match(/(\d[\d\s.\u00a0]{3,})\s*(?:€|euros?)/i);
+        if (priceMatch) {
+          const val = parseInt(priceMatch[1].replace(/[\s.\u00a0]/g, ''), 10);
+          if (val >= 20000 && val <= 5000000) document.getElementById('si-price').value = val;
+        }
+        const surfMatches = [...text.matchAll(/(\d{2,4})\s*m[²2]/gi)].map(m => parseInt(m[1], 10));
+        if (surfMatches.length >= 1) document.getElementById('si-surface').value = surfMatches[0];
+        if (surfMatches.length >= 2) {
+          const landVal = surfMatches.find(v => v > surfMatches[0]);
+          if (landVal) document.getElementById('si-land').value = landVal;
+        }
+        const roomsMatch = text.match(/(\d+)\s*(?:chambre|ch\.?)/i);
+        if (roomsMatch) document.getElementById('si-rooms').value = roomsMatch[1];
+        const sdbMatch = text.match(/(\d+)\s*(?:salle[s]?\s*de\s*bain|sdb)/i);
+        if (sdbMatch) document.getElementById('si-sdb').value = sdbMatch[1];
+        const sdeMatch = text.match(/(\d+)\s*(?:salle[s]?\s*d['’]eau|sde)/i);
+        if (sdeMatch) document.getElementById('si-sde').value = sdeMatch[1];
+        const wcMatch = text.match(/(\d+)\s*wc/i);
+        if (wcMatch) document.getElementById('si-wc').value = wcMatch[1];
+
+        document.getElementById('si-rdc').checked = /chambre.*(?:rdc|rez-de-chauss[eé]e)|plain[\s-]pied/i.test(text);
+        document.getElementById('si-refresh').checked = /rafra[îi]chir|travaux\s+[àa]\s+pr[eé]voir|r[eé]nover/i.test(text);
+        if (/cuisine.*(?:am[eé]ricaine|ouverte)/i.test(text)) document.getElementById('si-kitchen').value = 'Américaine / Ouverte';
+        else if (/cuisine.*(?:ind[eé]pendante|s[eé]par[eé]e|ferm[eé]e)/i.test(text)) document.getElementById('si-kitchen').value = 'Indépendante';
+
+        if (!document.getElementById('si-title').value.trim()) {
+          document.getElementById('si-title').value = text.split('\n')[0].trim().slice(0, 70);
+        }
+        updateSmartImportPreview();
+        showToast('Extraction Regex terminée !');
+      }
+
+      async function analyzeWithGeminiAI() {
+        const text = (document.getElementById('si-raw-text').value || '').trim();
+        if (!text) { showToast("Collez d'abord le texte brut de l'annonce."); return; }
+
+        const apiKey = safeReadStr(STORAGE_KEYS.geminiKey).trim();
+        if (!apiKey) {
+          showToast('Configurez votre clé API Gemini dans l’onglet Critères.');
+          closeSmartImportModal();
+          switchTab('criteria');
+          return;
+        }
+
+        const btn = document.getElementById('btn-analyze-ai');
+        const label = document.getElementById('btn-analyze-ai-label');
+        btn.disabled = true;
+        label.textContent = 'Analyse IA en cours...';
+
+        try {
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const prompt = `Analyse cette annonce immobilière française et réponds UNIQUEMENT avec un objet JSON strict (sans markdown) contenant exactement ces clés :
+{
+  "titre": "string",
+  "prix": number|null,
+  "surface": number|null,
+  "terrain": number|null,
+  "ville": "string",
+  "chambres": number|null,
+  "sdb": number|null,
+  "sde": number|null,
+  "wc": number|null,
+  "etages": number|null,
+  "chambre_rdc": boolean,
+  "surface_piece_vie": number|null,
+  "cuisine": "Américaine / Ouverte" | "Indépendante" | "Non précisé",
+  "a_rafraichir": boolean,
+  "dpe": "A"|"B"|"C"|"D"|"E"|"F"|"G"|null,
+  "jardin": boolean,
+  "garage": boolean,
+  "garage_details": "string",
+  "carport": boolean,
+  "parking": "string",
+  "petanque": boolean,
+  "piscine": boolean,
+  "piscine_taille": "string",
+  "piscine_traitement": "Sel"|"Chlore"|"Brome"|"UV"|"",
+  "piscine_chauffee": boolean,
+  "jacuzzi": boolean,
+  "cuisine_ete": boolean,
+  "vue_mer": boolean,
+  "vue_montagne": boolean,
+  "acces_transports": "string",
+  "trajet_travail": "string",
+  "trajet_village": "string",
+  "trajet_plage": "string",
+  "trajet_supermarche": "string",
+  "pieces": [{"name": "string", "surface": number, "hasPlacard": boolean, "hasDressing": boolean, "hasPrivateSde": boolean, "hasPrivateSdb": boolean}]
+}
+Pour chaque pièce de type chambre/suite, détecte : hasPlacard (placard intégré/penderie), hasDressing (dressing), hasPrivateSde (salle d'eau privative/douche privée), hasPrivateSdb (salle de bain privative).
+Annonce :
+${text}`;
+
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { responseMimeType: 'application/json' }
+            })
+          });
+
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+          const parsed = JSON.parse(rawJson.replace(/```json|```/g, '').trim());
+
+          if (parsed.titre) document.getElementById('si-title').value = parsed.titre;
+          if (parsed.prix) document.getElementById('si-price').value = parsed.prix;
+          if (parsed.surface) document.getElementById('si-surface').value = parsed.surface;
+          if (parsed.terrain !== null && parsed.terrain !== undefined) document.getElementById('si-land').value = parsed.terrain;
+          if (parsed.ville) document.getElementById('si-city').value = parsed.ville;
+          if (parsed.chambres !== null && parsed.chambres !== undefined) document.getElementById('si-rooms').value = parsed.chambres;
+          if (parsed.sdb !== null && parsed.sdb !== undefined) document.getElementById('si-sdb').value = parsed.sdb;
+          if (parsed.sde !== null && parsed.sde !== undefined) document.getElementById('si-sde').value = parsed.sde;
+          if (parsed.wc !== null && parsed.wc !== undefined) document.getElementById('si-wc').value = parsed.wc;
+          if (parsed.etages !== null && parsed.etages !== undefined) document.getElementById('si-floors').value = parsed.etages;
+          if (parsed.surface_piece_vie) document.getElementById('si-living-area').value = parsed.surface_piece_vie;
+          if (parsed.cuisine) document.getElementById('si-kitchen').value = parsed.cuisine;
+          if (parsed.dpe) document.getElementById('si-dpe').value = parsed.dpe;
+          document.getElementById('si-rdc').checked = !!parsed.chambre_rdc;
+          document.getElementById('si-refresh').checked = !!parsed.a_rafraichir;
+          document.getElementById('si-garden').checked = !!parsed.jardin;
+          document.getElementById('si-garage').checked = !!parsed.garage;
+          document.getElementById('si-pool').checked = !!parsed.piscine;
+
+          pendingImportedExtras = {
+            exterior: {
+              garageDetails: parsed.garage_details || '',
+              carport: !!parsed.carport,
+              parking: parsed.parking || '',
+              petanque: !!parsed.petanque,
+              poolSize: parsed.piscine_taille || '',
+              poolTreatment: parsed.piscine_traitement || '',
+              poolHeated: !!parsed.piscine_chauffee,
+              jacuzzi: !!parsed.jacuzzi,
+              summerKitchen: !!parsed.cuisine_ete
+            },
+            views: { sea: !!parsed.vue_mer, mountain: !!parsed.vue_montagne },
+            location: {
+              transit: parsed.acces_transports || '',
+              work: parsed.trajet_travail || '',
+              village: parsed.trajet_village || '',
+              beach: parsed.trajet_plage || '',
+              supermarket: parsed.trajet_supermarche || ''
+            }
+          };
+
+          if (Array.isArray(parsed.pieces) && parsed.pieces.length > 0) {
+            pendingImportedPieces = parsed.pieces.map((pc, i) => ({
+              id: 'p-ai-' + Date.now() + '-' + i,
+              name: pc.name || `Pièce ${i + 1}`,
+              surface: Number(pc.surface) || 0,
+              renoCost: 0,
+              hasPlacard: !!pc.hasPlacard,
+              hasDressing: !!pc.hasDressing,
+              hasPrivateSde: !!pc.hasPrivateSde,
+              hasPrivateSdb: !!pc.hasPrivateSdb,
+              comments: []
+            }));
+            const preview = document.getElementById('si-ai-pieces-preview');
+            preview.textContent = `Gemini a détecté ${pendingImportedPieces.length} pièce(s) : ` + pendingImportedPieces.map(x => `${x.name} (${x.surface || '?'} m²)`).join(', ');
+            preview.classList.remove('hidden');
+          }
+
+          updateSmartImportPreview();
+          showToast('Extraction Agent IA Gemini réussie !');
+        } catch (err) {
+          console.error('Erreur Gemini AI :', err);
+          showToast('Erreur API Gemini : vérifiez votre clé ou utilisez Regex.');
+        } finally {
+          btn.disabled = false;
+          label.textContent = 'Analyser avec Gemini IA';
+        }
+      }
+
+      function updateSmartImportPreview() {
+        const price = Number(document.getElementById('si-price').value);
+        const surface = Number(document.getElementById('si-surface').value);
+        const city = (document.getElementById('si-city').value || '').trim();
+        const box = document.getElementById('si-match-preview');
+        if (!price || !surface || !city) {
+          box.className = 'rounded-xl p-3.5 border border-slate-200 bg-slate-50 text-xs text-slate-500 font-medium';
+          box.textContent = 'Renseignez au moins le prix, la surface et la ville pour évaluer la compatibilité.';
+          return;
+        }
+        const match = evaluateMatch({ price, surface, land: Number(document.getElementById('si-land').value) || 0, rooms: Number(document.getElementById('si-rooms').value) || 1, city });
+        box.className = `rounded-xl p-3.5 border text-xs font-semibold flex flex-wrap items-center justify-between gap-2 ${match.badgeClass}`;
+        box.innerHTML = `<span>Compatibilité : ${match.label}</span><span class="font-normal">${match.reasons.length ? escapeHtml(match.reasons.join(' • ')) : 'Correspond parfaitement à vos critères'}</span>`;
+      }
+
+      // --- Modale Détail ---
+      function setRatingStars(val) {
+        document.getElementById('dm-rating').value = val;
+        document.getElementById('dm-rating-stars').innerHTML = [1, 2, 3, 4, 5].map(n =>
+          `<button type="button" data-action="set-rating" data-val="${n}" class="p-1 text-xl leading-none cursor-pointer ${n <= val ? 'text-amber-400' : 'text-slate-300'}">★</button>`
+        ).join('');
+      }
+
+      function openDetailModal(id) {
+        const p = properties.find(x => x.id === id);
+        if (!p) return;
+        document.getElementById('dm-id').value = p.id;
+        document.getElementById('dm-header-title').textContent = p.title;
+        document.getElementById('dm-header-sub').textContent = `${p.city} • ${formatEur(p.price)} • ${p.surface} m²`;
+        const link = document.getElementById('dm-external-link');
+        if (p.url) { link.href = p.url; link.classList.remove('hidden'); } else { link.classList.add('hidden'); }
+        document.getElementById('dm-status').value = p.status === 'new' ? 'À contacter' : p.status;
+        document.getElementById('dm-url').value = p.url || '';
+        document.getElementById('dm-rooms').value = p.rooms ?? 0;
+        document.getElementById('dm-sdb').value = p.sdb ?? 0;
+        document.getElementById('dm-sde').value = p.sde ?? 0;
+        document.getElementById('dm-wc').value = p.wc ?? 0;
+        document.getElementById('dm-floors').value = p.floors ?? 0;
+        document.getElementById('dm-living-area').value = p.surfacePieceVie || '';
+        document.getElementById('dm-kitchen').value = p.kitchenType || 'Non précisé';
+        document.getElementById('dm-rdc').checked = !!p.chambreRdc;
+        document.getElementById('dm-refresh').checked = !!p.needsRefresh;
+        document.getElementById('dm-agency-name').value = p.agency?.name || '';
+        document.getElementById('dm-agency-contact').value = p.agency?.contact || '';
+        document.getElementById('dm-agency-phone').value = p.agency?.phone || '';
+        document.getElementById('dm-tax').value = p.agency?.tax || '';
+        document.getElementById('dm-heating').value = p.agency?.heating || '';
+        document.getElementById('dm-agency-notes').value = p.agency?.notes || '';
+        document.getElementById('dm-visit-date').value = p.visit?.date || '';
+        document.getElementById('dm-visit-time').value = p.visit?.time || '';
+        setRatingStars(Number(p.visit?.rating || 0));
+        document.getElementById('dm-pros').value = p.visit?.pros || '';
+        document.getElementById('dm-cons').value = p.visit?.cons || '';
+        document.getElementById('dm-raw-text').value = p.rawText || '';
+        document.getElementById('dm-address').value = p.address || '';
+        document.getElementById('dm-gps').value = p.gps || '';
+        updateDetailMapPreview();
+
+        const ex = p.exterior || {};
+        document.getElementById('dm-ext-garage').checked = !!(ex.garage || p.garage);
+        document.getElementById('dm-ext-garage-details').value = ex.garageDetails || '';
+        document.getElementById('dm-ext-carport').checked = !!ex.carport;
+        document.getElementById('dm-ext-parking').value = ex.parking || '';
+        document.getElementById('dm-ext-petanque').checked = !!ex.petanque;
+        document.getElementById('dm-ext-pool').checked = !!(ex.pool || p.pool);
+        document.getElementById('dm-ext-pool-size').value = ex.poolSize || '';
+        document.getElementById('dm-ext-pool-treatment').value = ex.poolTreatment || '';
+        document.getElementById('dm-ext-pool-heated').checked = !!ex.poolHeated;
+        document.getElementById('dm-ext-jacuzzi').checked = !!ex.jacuzzi;
+        document.getElementById('dm-ext-summer-kitchen').checked = !!ex.summerKitchen;
+
+        const v = p.views || {};
+        document.getElementById('dm-view-sea').checked = !!v.sea;
+        document.getElementById('dm-view-mountain').checked = !!v.mountain;
+
+        const loc = p.location || {};
+        document.getElementById('dm-loc-transit').value = loc.transit || '';
+        document.getElementById('dm-loc-work').value = loc.work || '';
+        document.getElementById('dm-loc-village').value = loc.village || '';
+        document.getElementById('dm-loc-beach').value = loc.beach || '';
+        document.getElementById('dm-loc-supermarket').value = loc.supermarket || '';
+
+        pendingMergeIds = [];
+        editingPieces = clone(Array.isArray(p.pieces) ? p.pieces : []);
+        editingPhotos = clone(Array.isArray(p.photos) ? p.photos : (p.image ? [{ id: 'ph-cov', url: p.image, source: p.source || 'Couverture' }] : []));
+        editingLinkedListings = clone(Array.isArray(p.linkedListings) ? p.linkedListings : []);
+        editingMemberRatings = clone(p.memberRatings || {});
+        editingDiscussion = clone(Array.isArray(p.discussion) ? p.discussion : []);
+        currentDiscussionFilter = 'all';
+
+        renderDetailPieces();
+        renderDetailPhotos();
+        renderDetailLinkedListings();
+        renderDetailDiscussion();
+        document.getElementById('detail-modal').classList.remove('hidden');
+        refreshIcons();
+      }
+
+      function updateDetailMapPreview() {
+        const addr = (document.getElementById('dm-address')?.value || '').trim();
+        const gps = (document.getElementById('dm-gps')?.value || '').trim();
+        const urls = buildMapsUrls(addr, gps);
+        const wrap = document.getElementById('dm-map-preview-wrap');
+        const iframe = document.getElementById('dm-map-iframe');
+        document.getElementById('dm-gmaps-btn').href = urls.maps;
+        document.getElementById('dm-gearth-btn').href = urls.earth;
+        if (urls.embed && (addr || gps)) {
+          iframe.src = urls.embed;
+          wrap.classList.remove('hidden');
+        } else {
+          wrap.classList.add('hidden');
+        }
+      }
+
+      function renderDetailPhotos() {
+        const grid = document.getElementById('dm-photos-grid');
+        document.getElementById('dm-photos-count').textContent = editingPhotos.length;
+        if (!grid) return;
+        if (editingPhotos.length === 0) {
+          grid.innerHTML = `<div class="col-span-full border border-dashed border-slate-300 rounded-xl p-4 text-center text-xs text-slate-500">Aucune photo. Ajoutez une URL ou importez un fichier local.</div>`;
+          return;
+        }
+        grid.innerHTML = editingPhotos.map((ph, idx) => `
+          <div class="relative group rounded-xl overflow-hidden border border-slate-200 bg-slate-100 h-28">
+            <img src="${escapeHtml(ph.url)}" alt="" data-action="open-lightbox" data-idx="${idx}" class="w-full h-full object-cover cursor-pointer" onerror="this.onerror=null;this.src='https://placehold.co/320x200/e2e8f0/475569?text=Photo';" />
+            ${ph.source ? `<span class="absolute bottom-1.5 left-1.5 text-[10px] font-semibold bg-slate-900/75 text-white px-2 py-0.5 rounded-md">${escapeHtml(ph.source)}</span>` : ''}
+            <button type="button" data-action="remove-photo" data-idx="${idx}" title="Supprimer" class="absolute top-1.5 right-1.5 p-1 bg-rose-600 text-white rounded-lg opacity-90 hover:opacity-100 cursor-pointer"><i data-lucide="x" class="w-3 h-3"></i></button>
+          </div>
+        `).join('');
+        refreshIcons();
+      }
+
+      function renderDetailLinkedListings() {
+        const container = document.getElementById('dm-linked-listings-container');
+        const banner = document.getElementById('dm-price-correlation-banner');
+        if (!container || !banner) return;
+        const corr = computePriceCorrelation(editingLinkedListings);
+        if (corr) {
+          banner.className = 'rounded-xl p-3 border text-xs font-semibold bg-indigo-50 border-indigo-200 text-indigo-800';
+          banner.textContent = `Corrélation (${corr.count} annonces) : Min ${formatEur(corr.min)} — Max ${formatEur(corr.max)} • Écart de ${formatEur(corr.diff)} (${corr.pct}%)`;
+          banner.classList.remove('hidden');
+        } else {
+          banner.classList.add('hidden');
+        }
+        if (editingLinkedListings.length === 0) {
+          container.innerHTML = `<div class="border border-dashed border-slate-300 rounded-xl p-4 text-center text-xs text-slate-500">Aucune annonce secondaire liée.</div>`;
+          return;
+        }
+        container.innerHTML = editingLinkedListings.map((ll, idx) => `
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs">
+            <input type="text" value="${escapeHtml(ll.agency || '')}" data-ll-idx="${idx}" data-ll-field="agency" placeholder="Agence / Site" class="sm:col-span-3 bg-white border border-slate-200 rounded-lg px-2 py-1.5 font-semibold" />
+            <input type="text" value="${escapeHtml(ll.ref || '')}" data-ll-idx="${idx}" data-ll-field="ref" placeholder="Réf." class="sm:col-span-2 bg-white border border-slate-200 rounded-lg px-2 py-1.5" />
+            <input type="number" value="${ll.price || ''}" data-ll-idx="${idx}" data-ll-field="price" placeholder="Prix (€)" class="sm:col-span-2 bg-white border border-slate-200 rounded-lg px-2 py-1.5 font-bold text-indigo-700" />
+            <input type="url" value="${escapeHtml(ll.url || '')}" data-ll-idx="${idx}" data-ll-field="url" placeholder="https://..." class="sm:col-span-3 bg-white border border-slate-200 rounded-lg px-2 py-1.5" />
+            <div class="sm:col-span-2 flex items-center justify-end gap-1.5">
+              ${ll.url ? `<a href="${escapeHtml(ll.url)}" target="_blank" rel="noopener noreferrer" class="p-1.5 bg-indigo-50 text-indigo-700 rounded-lg hover:bg-indigo-100"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>` : ''}
+              <button type="button" data-action="remove-linked-listing" data-idx="${idx}" class="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+            </div>
+          </div>
+        `).join('');
+        refreshIcons();
+      }
+
+      function renderDetailDiscussion() {
+        const activeUser = getActiveUser();
+        document.getElementById('dm-active-member-label').textContent = activeUser;
+        const myRating = Number(editingMemberRatings[activeUser] || 0);
+        document.getElementById('dm-member-rating-stars').innerHTML = [1, 2, 3, 4, 5].map(n =>
+          `<button type="button" data-action="set-member-rating" data-val="${n}" class="p-0.5 text-lg leading-none cursor-pointer ${n <= myRating ? 'text-amber-400' : 'text-slate-300'}">★</button>`
+        ).join('');
+
+        const fam = computeFamilyRating({ memberRatings: editingMemberRatings });
+        document.getElementById('dm-family-avg-badge').textContent = fam.count > 0 ? `Moyenne : ★ ${fam.avg.toFixed(1)}/5 (${fam.count})` : 'Moyenne : —';
+        document.getElementById('dm-all-member-ratings').innerHTML = fam.entries.map(([m, v]) =>
+          `<span class="bg-white border border-amber-200 px-2 py-0.5 rounded-full text-slate-700"><strong>${escapeHtml(m)} :</strong> <span class="text-amber-600 font-bold">★ ${v}/5</span></span>`
+        ).join('');
+
+        const targetSelect = document.getElementById('dm-discussion-target');
+        if (targetSelect) {
+          const pieceOpts = editingPieces.map(pc => `<option value="Pièce : ${escapeHtml(pc.name)}">Pièce : ${escapeHtml(pc.name)}</option>`).join('');
+          targetSelect.innerHTML = `<option value="Intérieur">Intérieur</option><option value="Extérieur">Extérieur</option><option value="Environnement">Environnement</option>${pieceOpts}`;
+        }
+
+        document.querySelectorAll('#dm-discussion-filters [data-action="filter-discussion"]').forEach(btn => {
+          const active = btn.dataset.filter === currentDiscussionFilter;
+          btn.className = active ? 'text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-900 text-white cursor-pointer' : 'text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer';
+        });
+
+        const list = document.getElementById('dm-discussion-list');
+        if (!list) return;
+        const visible = editingDiscussion.filter(c => {
+          if (currentDiscussionFilter === 'all') return true;
+          if (currentDiscussionFilter === 'Pièces') return String(c.target || '').startsWith('Pièce :');
+          return c.target === currentDiscussionFilter;
+        });
+        if (visible.length === 0) {
+          list.innerHTML = `<p class="text-xs text-slate-400 italic py-2 text-center">Aucun commentaire dans cette catégorie.</p>`;
+          return;
+        }
+        list.innerHTML = visible.map((c, idx) => `
+          <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 text-xs space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <strong class="text-indigo-700">${escapeHtml(c.author)}</strong>
+                <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${escapeHtml(c.target || 'Général')}</span>
+              </div>
+              <span class="text-[10px] text-slate-400">${escapeHtml(c.date || '')}</span>
+            </div>
+            <p class="text-slate-700">${escapeHtml(c.text)}</p>
+          </div>
+        `).join('');
+      }
+
+      // --- PWA & Supabase ---
+      window.addEventListener('beforeinstallprompt', (e) => {
+        try { e.preventDefault(); deferredInstallPrompt = e; document.getElementById('pwa-install-btn')?.classList.remove('hidden'); } catch {}
+      });
+      function registerServiceWorkerSafe() {
+        try {
+          if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+            navigator.serviceWorker.register('./sw.js').catch(() => {});
+          }
+        } catch {}
+      }
+
+      function updateCloudStatusUI(connected, text) {
+        isCloudConnected = connected;
+        const btn = document.getElementById('cloud-status-btn');
+        const dot = document.getElementById('cloud-status-dot');
+        const label = document.getElementById('cloud-status-label');
+        const badge = document.getElementById('sb-card-badge');
+        const disc = document.getElementById('sb-disconnect-btn');
+        if (!btn || !dot || !label || !badge || !disc) return;
+        if (connected) {
+          btn.className = 'inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer';
+          dot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+          label.textContent = text || 'Synchronisé';
+          badge.className = 'inline-flex items-center gap-1.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1 rounded-full';
+          badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Synchronisé';
+          disc.classList.remove('hidden');
+        } else {
+          btn.className = 'inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 transition cursor-pointer';
+          dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+          label.textContent = text || 'Local';
+          badge.className = 'inline-flex items-center gap-1.5 text-xs font-semibold bg-slate-100 text-slate-600 px-3 py-1 rounded-full';
+          badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-slate-400"></span> Mode local';
+          disc.classList.add('hidden');
+        }
+      }
+
+      async function connectToSupabase(url, key, silent) {
+        try {
+          if (!window.supabase || typeof window.supabase.createClient !== 'function') throw new Error('SDK Supabase indisponible.');
+          supabaseClient = window.supabase.createClient(url, key);
+          const { data, error } = await supabaseClient.from('annonces').select('id, data');
+          if (error) throw error;
+          if (data && data.length > 0) {
+            properties = data.map(r => r.data).filter(Boolean);
+            saveState();
+            renderAll();
+          } else if (properties.length > 0) {
+            await supabaseClient.from('annonces').upsert(properties.map(p => ({ id: p.id, data: p })), { onConflict: 'id' });
+          }
+          if (supabaseChannel) await supabaseClient.removeChannel(supabaseChannel);
+          supabaseChannel = supabaseClient
+            .channel('annonces-live')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'annonces' }, (payload) => {
+              try {
+                if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+                  const inc = payload.new?.data;
+                  if (!inc) return;
+                  const idx = properties.findIndex(p => p.id === inc.id);
+                  if (idx >= 0) properties[idx] = inc; else properties.unshift(inc);
+                  saveState(); renderAll();
+                } else if (payload.eventType === 'DELETE' && payload.old?.id) {
+                  properties = properties.filter(p => p.id !== payload.old.id);
+                  saveState(); renderAll();
+                }
+              } catch {}
+            }).subscribe();
+          updateCloudStatusUI(true, 'Synchronisé');
+          if (!silent) showToast('Synchronisation Famille activée !');
+        } catch {
+          updateCloudStatusUI(false, 'Local');
+          if (!silent) showToast('Connexion Supabase impossible : mode local maintenu.');
+        }
+      }
+
+      async function disconnectSupabase() {
+        const client = supabaseClient, channel = supabaseChannel;
+        supabaseClient = null;
+        supabaseChannel = null;
+        safeRemove(STORAGE_KEYS.sbUrl);
+        safeRemove(STORAGE_KEYS.sbKey);
+        updateCloudStatusUI(false, 'Local');
+        try { if (client && channel) await client.removeChannel(channel); } catch {}
+      }
+
+      async function syncPropertyToCloud(prop) {
+        if (!isCloudConnected || !supabaseClient || !prop) return;
+        try { await supabaseClient.from('annonces').upsert({ id: prop.id, data: prop }, { onConflict: 'id' }); } catch {}
+      }
+      async function deletePropertyFromCloud(id) {
+        if (!isCloudConnected || !supabaseClient || !id) return;
+        try { await supabaseClient.from('annonces').delete().eq('id', id); } catch {}
+      }
+
+      // --- Événements délégués ---
+      document.addEventListener('click', (e) => {
+        const el = e.target.closest('[data-action]');
+        if (!el) return;
+        const action = el.dataset.action;
+
+        try {
+          if (action === 'switch-tab') switchTab(el.dataset.tab);
+          else if (action === 'go-supabase') {
+            switchTab('criteria');
+            setTimeout(() => document.getElementById('supabase-config-card')?.scrollIntoView({ behavior: 'smooth' }), 80);
+          } else if (action === 'install-pwa') {
+            if (deferredInstallPrompt) { deferredInstallPrompt.prompt(); deferredInstallPrompt = null; document.getElementById('pwa-install-btn')?.classList.add('hidden'); }
+          } else if (action === 'open-import') openSmartImportModal();
+          else if (action === 'close-import') closeSmartImportModal();
+          else if (action === 'analyze-url') analyzeSmartUrl(true);
+          else if (action === 'analyze-text') analyzeSmartText();
+          else if (action === 'analyze-ai') analyzeWithGeminiAI();
+          else if (action === 'simulate') {
+            let added = 0;
+            SIMULATED_POOL.forEach((item, idx) => {
+              if (!properties.some(p => p.title === item.title)) {
+                const np = { ...clone(item), id: 'sim-' + Date.now() + '-' + idx, publishedAt: "À l'instant", status: 'new', agency: { name: '', contact: '', phone: '', tax: null, heating: '', notes: '' }, visit: { date: '', time: '', rating: 0, pros: '', cons: '' } };
+                properties.unshift(np); syncPropertyToCloud(np); added++;
+              }
+            });
+            saveState(); renderAll();
+            showToast(added > 0 ? `${added} annonce(s) simulée(s).` : 'Toutes les annonces de démo sont déjà présentes.');
+          } else if (action === 'filter-new') {
+            currentNewFilter = el.dataset.filter;
+            ['all', 'exact', 'neighbor'].forEach(f => {
+              const btn = document.getElementById('filter-new-' + f);
+              if (btn) btn.className = f === currentNewFilter ? 'px-3 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition cursor-pointer' : 'px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer';
+            });
+            renderNewListings();
+          } else if (action === 'filter-tracked') {
+            currentTrackedFilter = el.dataset.status; renderTrackedList();
+          } else if (action === 'keep') {
+            const p = properties.find(x => x.id === el.dataset.id);
+            if (p) {
+              p.status = 'À contacter';
+              if (compareIds.length < 4 && !compareIds.includes(p.id)) compareIds.push(p.id);
+              saveState(); syncPropertyToCloud(p); renderAll(); showToast('Bien retenu dans « Suivi & Visites ».');
+            }
+          } else if (action === 'reject') {
+            const p = properties.find(x => x.id === el.dataset.id);
+            if (p) { p.status = 'rejected'; saveState(); syncPropertyToCloud(p); renderAll(); showToast('Annonce masquée.'); }
+          } else if (action === 'toggle-compare') {
+            const id = el.dataset.id;
+            if (compareIds.includes(id)) compareIds = compareIds.filter(x => x !== id);
+            else if (compareIds.length < 4) compareIds.push(id);
+            else { showToast('Maximum 4 biens dans le comparateur.'); return; }
+            saveState(); renderAll();
+          } else if (action === 'open-detail') openDetailModal(el.dataset.id);
+          else if (action === 'close-detail') document.getElementById('detail-modal').classList.add('hidden');
+          else if (action === 'delete-detail') {
+            const id = document.getElementById('dm-id').value;
+            properties = properties.filter(p => p.id !== id);
+            compareIds = compareIds.filter(x => x !== id);
+            saveState(); deletePropertyFromCloud(id);
+            document.getElementById('detail-modal').classList.add('hidden');
+            renderAll(); showToast('Bien supprimé.');
+          } else if (action === 'set-rating') setRatingStars(Number(el.dataset.val) || 0);
+          else if (action === 'add-piece') {
+            editingPieces.push({
+              id: 'p-' + Date.now(),
+              name: `Pièce ${editingPieces.length + 1}`,
+              surface: 0,
+              renoCost: 0,
+              hasPlacard: false,
+              hasDressing: false,
+              hasPrivateSde: false,
+              hasPrivateSdb: false,
+              comments: []
+            });
+            renderDetailPieces();
+            renderDetailDiscussion();
+          } else if (action === 'remove-piece') {
+            editingPieces.splice(Number(el.dataset.idx), 1);
+            renderDetailPieces();
+            renderDetailDiscussion();
+          } else if (action === 'add-piece-comment') {
+            const idx = Number(el.dataset.idx);
+            const input = document.getElementById('piece-comment-input-' + idx);
+            const txt = (input?.value || '').trim();
+            if (!txt || !editingPieces[idx]) return;
+            const now = new Date().toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+            editingPieces[idx].comments = editingPieces[idx].comments || [];
+            editingPieces[idx].comments.push({ author: getActiveUser(), text: txt, date: now });
+            input.value = '';
+            renderDetailPieces();
+          } else if (action === 'add-photo-url') {
+            const urlInput = document.getElementById('dm-photo-url');
+            const srcInput = document.getElementById('dm-photo-source');
+            const url = (urlInput?.value || '').trim();
+            if (!url) return;
+            editingPhotos.push({ id: 'ph-' + Date.now(), url, source: (srcInput?.value || '').trim() || 'Manuel' });
+            urlInput.value = ''; srcInput.value = '';
+            renderDetailPhotos();
+          } else if (action === 'remove-photo') {
+            editingPhotos.splice(Number(el.dataset.idx), 1);
+            renderDetailPhotos();
+          } else if (action === 'open-lightbox') {
+            const ph = editingPhotos[Number(el.dataset.idx)];
+            if (ph) {
+              document.getElementById('lightbox-img').src = ph.url;
+              document.getElementById('lightbox-caption').textContent = ph.source || '';
+              document.getElementById('lightbox-modal').classList.remove('hidden');
+            }
+          } else if (action === 'close-lightbox') {
+            document.getElementById('lightbox-modal').classList.add('hidden');
+          } else if (action === 'add-linked-listing') {
+            editingLinkedListings.push({ id: 'll-' + Date.now(), agency: '', ref: '', price: 0, url: '', date: new Date().toISOString().slice(0, 10) });
+            renderDetailLinkedListings();
+          } else if (action === 'remove-linked-listing') {
+            editingLinkedListings.splice(Number(el.dataset.idx), 1);
+            renderDetailLinkedListings();
+          } else if (action === 'open-merge-modal') {
+            const curId = document.getElementById('dm-id').value;
+            const select = document.getElementById('merge-target-select');
+            const others = properties.filter(x => x.id !== curId && x.status !== 'rejected' && !pendingMergeIds.includes(x.id));
+            if (others.length === 0) { showToast('Aucun autre bien à fusionner.'); return; }
+            select.innerHTML = others.map(x => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.title)} — ${escapeHtml(x.city)} (${formatEur(x.price)})</option>`).join('');
+            document.getElementById('merge-modal').classList.remove('hidden');
+          } else if (action === 'close-merge-modal') {
+            document.getElementById('merge-modal').classList.add('hidden');
+          } else if (action === 'confirm-merge') {
+            const targetId = document.getElementById('merge-target-select').value;
+            const other = properties.find(x => x.id === targetId);
+            if (other) {
+              editingLinkedListings.push({ id: 'll-m-' + Date.now(), agency: other.source || other.agency?.name || 'Autre agence', ref: other.id, price: other.price || 0, url: other.url || '', date: new Date().toISOString().slice(0, 10) });
+              if (Array.isArray(other.photos)) other.photos.forEach(ph => { if (!editingPhotos.some(e => e.url === ph.url)) editingPhotos.push(clone(ph)); });
+              else if (other.image && !editingPhotos.some(e => e.url === other.image)) editingPhotos.push({ id: 'ph-m-' + Date.now(), url: other.image, source: other.source || 'Fusion' });
+              pendingMergeIds.push(other.id);
+              renderDetailLinkedListings();
+              renderDetailPhotos();
+              document.getElementById('merge-modal').classList.add('hidden');
+              showToast(`Bien « ${other.title} » fusionné : enregistrez la fiche pour valider.`);
+            }
+          } else if (action === 'set-member-rating') {
+            editingMemberRatings[getActiveUser()] = Number(el.dataset.val) || 0;
+            renderDetailDiscussion();
+          } else if (action === 'filter-discussion') {
+            currentDiscussionFilter = el.dataset.filter;
+            renderDetailDiscussion();
+          } else if (action === 'add-discussion-comment') {
+            const input = document.getElementById('dm-discussion-input');
+            const target = document.getElementById('dm-discussion-target').value;
+            const txt = (input?.value || '').trim();
+            if (!txt) return;
+            const now = new Date().toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+            editingDiscussion.unshift({ id: 'd-' + Date.now(), author: getActiveUser(), target, text: txt, date: now });
+            input.value = '';
+            renderDetailDiscussion();
+          } else if (action === 'save-gemini-key') {
+            const key = document.getElementById('gemini-api-key-input').value.trim();
+            if (key) safeWriteStr(STORAGE_KEYS.geminiKey, key); else safeRemove(STORAGE_KEYS.geminiKey);
+            updateGeminiBadge();
+            showToast(key ? 'Clé IA enregistrée.' : 'Clé IA supprimée.');
+          } else if (action === 'sb-connect') {
+            const url = document.getElementById('sb-url-input').value.trim();
+            const key = document.getElementById('sb-key-input').value.trim();
+            if (!url || !key) { showToast("Renseignez l'URL et la clé Supabase."); return; }
+            connectToSupabase(url, key, false).then(() => {
+              if (!isCloudConnected) return;
+              safeWriteStr(STORAGE_KEYS.sbUrl, url);
+              safeWriteStr(STORAGE_KEYS.sbKey, key);
+            });
+          } else if (action === 'sb-disconnect') {
+            disconnectSupabase();
+            showToast('Déconnecté : mode local activé.');
+          } else if (action === 'open-reset') {
+            document.getElementById('reset-modal').classList.remove('hidden');
+          } else if (action === 'close-reset') {
+            document.getElementById('reset-modal').classList.add('hidden');
+          } else if (action === 'confirm-reset') {
+            // On quitte d'abord le cloud : la réinitialisation ne doit pas toucher aux données partagées.
+            const wasConnected = isCloudConnected;
+            disconnectSupabase();
+            criteria = clone(DEFAULT_CRITERIA);
+            properties = clone(DEFAULT_PROPERTIES);
+            compareIds = ['demo-2', 'demo-3'];
+            saveState(); loadCriteriaForm(); renderAll();
+            document.getElementById('reset-modal').classList.add('hidden');
+            showToast(wasConnected ? 'Démo restaurée en local (données partagées intactes).' : 'Données de démo restaurées.');
+          }
+        } catch (err) {
+          console.error('Erreur action UI :', action, err);
+        }
+      });
+
+      // Critères, filtres et membre actif
+      document.getElementById('criteria-form')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const num = id => Number(document.getElementById(id).value) || 0;
+        const list = id => document.getElementById(id).value.split(',').map(c => c.trim()).filter(Boolean);
+        criteria = {
+          budget: num('crit-budget'),
+          budgetTol: num('crit-budget-tol'),
+          surface: num('crit-surface'),
+          surfaceTol: num('crit-surface-tol'),
+          land: num('crit-land'),
+          rooms: num('crit-rooms'),
+          cities: list('crit-cities'),
+          neighborCities: list('crit-neighbor-cities')
+        };
+        saveState(); renderAll(); showToast('Critères enregistrés.');
+      });
+      document.getElementById('crit-budget-tol')?.addEventListener('input', (e) => {
+        document.getElementById('label-budget-tol').textContent = '+' + e.target.value + '%';
+      });
+      document.getElementById('crit-surface-tol')?.addEventListener('input', (e) => {
+        document.getElementById('label-surface-tol').textContent = '-' + e.target.value + '%';
+      });
+      document.getElementById('toggle-show-out')?.addEventListener('change', renderNewListings);
+      document.getElementById('active-user-input')?.addEventListener('change', (e) => {
+        safeWriteStr(STORAGE_KEYS.activeUser, e.target.value.trim());
+      });
+      document.getElementById('si-url')?.addEventListener('change', () => analyzeSmartUrl(false));
+      ['si-price', 'si-surface', 'si-city', 'si-rooms', 'si-land'].forEach(id => {
+        document.getElementById(id)?.addEventListener('input', updateSmartImportPreview);
+      });
+
+      // Mise à jour en direct des champs des pièces
+      document.getElementById('dm-pieces-container')?.addEventListener('input', (e) => {
+        const idx = e.target.dataset.pieceIdx;
+        const field = e.target.dataset.pieceField;
+        if (idx === undefined || !field || !editingPieces[idx]) return;
+        if (e.target.type === 'checkbox') return;
+        editingPieces[idx][field] = (field === 'name') ? e.target.value : (Number(e.target.value) || 0);
+        if (field === 'renoCost') updateDetailFinancialSummary();
+      });
+
+      document.getElementById('dm-pieces-container')?.addEventListener('change', (e) => {
+        const idx = e.target.dataset.pieceIdx;
+        const field = e.target.dataset.pieceField;
+        if (idx === undefined || !field || !editingPieces[idx]) return;
+        if (e.target.type === 'checkbox') {
+          editingPieces[idx][field] = !!e.target.checked;
+          renderDetailPieces();
+        } else if (field === 'name') {
+          editingPieces[idx].name = e.target.value;
+          renderDetailPieces();
+          renderDetailDiscussion();
+        }
+      });
+
+      document.getElementById('dm-linked-listings-container')?.addEventListener('input', (e) => {
+        const idx = e.target.dataset.llIdx;
+        const field = e.target.dataset.llField;
+        if (idx === undefined || !field || !editingLinkedListings[idx]) return;
+        editingLinkedListings[idx][field] = (field === 'price') ? (Number(e.target.value) || 0) : e.target.value;
+        if (field === 'price') {
+          const corr = computePriceCorrelation(editingLinkedListings);
+          const banner = document.getElementById('dm-price-correlation-banner');
+          if (banner && corr) {
+            banner.className = 'rounded-xl p-3 border text-xs font-semibold bg-indigo-50 border-indigo-200 text-indigo-800';
+            banner.textContent = `Corrélation (${corr.count} annonces) : Min ${formatEur(corr.min)} — Max ${formatEur(corr.max)} • Écart de ${formatEur(corr.diff)} (${corr.pct}%)`;
+            banner.classList.remove('hidden');
+          } else if (banner) banner.classList.add('hidden');
+        }
+      });
+
+      document.getElementById('dm-photo-file')?.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            const maxW = 900;
+            const scale = img.width > maxW ? (maxW / img.width) : 1;
+            const canvas = document.createElement('canvas');
+            canvas.width = img.width * scale;
+            canvas.height = img.height * scale;
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            editingPhotos.push({ id: 'ph-' + Date.now(), url: canvas.toDataURL('image/jpeg', 0.75), source: 'Upload local' });
+            renderDetailPhotos();
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+        e.target.value = '';
+      });
+
+      document.getElementById('dm-address')?.addEventListener('input', updateDetailMapPreview);
+      document.getElementById('dm-gps')?.addEventListener('input', updateDetailMapPreview);
+      document.getElementById('smart-import-form')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const rawTxt = document.getElementById('si-raw-text').value.trim();
+        const extractedImgs = extractImageUrlsFromText(rawTxt).map((u, i) => ({ id: 'ph-imp-' + Date.now() + '-' + i, url: u, source: document.getElementById('si-source').value.trim() || 'Import Web' }));
+        const prop = {
+          id: 'imp-' + Date.now(),
+          title: document.getElementById('si-title').value.trim(),
+          city: document.getElementById('si-city').value.trim(),
+          price: Number(document.getElementById('si-price').value),
+          surface: Number(document.getElementById('si-surface').value),
+          land: Number(document.getElementById('si-land').value) || 0,
+          rooms: Number(document.getElementById('si-rooms').value) || 0,
+          sdb: Number(document.getElementById('si-sdb').value) || 0,
+          sde: Number(document.getElementById('si-sde').value) || 0,
+          wc: Number(document.getElementById('si-wc').value) || 0,
+          floors: Number(document.getElementById('si-floors').value) || 0,
+          surfacePieceVie: Number(document.getElementById('si-living-area').value) || 0,
+          kitchenType: document.getElementById('si-kitchen').value,
+          chambreRdc: document.getElementById('si-rdc').checked,
+          needsRefresh: document.getElementById('si-refresh').checked,
+          dpe: document.getElementById('si-dpe').value || 'C',
+          garden: document.getElementById('si-garden').checked,
+          garage: document.getElementById('si-garage').checked,
+          pool: document.getElementById('si-pool').checked,
+          source: document.getElementById('si-source').value.trim() || 'Import Web',
+          publishedAt: "À l'instant",
+          url: document.getElementById('si-url').value.trim(),
+          rawText: rawTxt,
+          image: extractedImgs[0]?.url || 'https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&w=800&q=80',
+          photos: extractedImgs,
+          linkedListings: [],
+          memberRatings: {},
+          discussion: [],
+          address: '',
+          gps: '',
+          status: document.getElementById('si-status').value,
+          pieces: clone(pendingImportedPieces),
+          exterior: {
+            ...(pendingImportedExtras.exterior || {}),
+            garage: document.getElementById('si-garage').checked,
+            pool: document.getElementById('si-pool').checked
+          },
+          views: clone(pendingImportedExtras.views || {}),
+          location: clone(pendingImportedExtras.location || {}),
+          agency: { name: '', contact: '', phone: '', tax: null, heating: '', notes: '' },
+          visit: { date: '', time: '', rating: 0, pros: '', cons: '' }
+        };
+        properties.unshift(prop);
+        if (prop.status !== 'new' && compareIds.length < 4) compareIds.push(prop.id);
+        saveState(); syncPropertyToCloud(prop); closeSmartImportModal(); renderAll();
+        showToast(`Annonce ajoutée (${evaluateMatch(prop).label}).`);
+      });
+
+      document.getElementById('detail-form')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const id = document.getElementById('dm-id').value;
+        const p = properties.find(x => x.id === id);
+        if (!p) return;
+        p.status = document.getElementById('dm-status').value;
+        p.url = document.getElementById('dm-url').value.trim();
+        p.rooms = Number(document.getElementById('dm-rooms').value) || 0;
+        p.sdb = Number(document.getElementById('dm-sdb').value) || 0;
+        p.sde = Number(document.getElementById('dm-sde').value) || 0;
+        p.wc = Number(document.getElementById('dm-wc').value) || 0;
+        p.floors = Number(document.getElementById('dm-floors').value) || 0;
+        p.surfacePieceVie = Number(document.getElementById('dm-living-area').value) || 0;
+        p.kitchenType = document.getElementById('dm-kitchen').value;
+        p.chambreRdc = document.getElementById('dm-rdc').checked;
+        p.needsRefresh = document.getElementById('dm-refresh').checked;
+        p.rawText = document.getElementById('dm-raw-text').value;
+        p.exterior = {
+          garage: document.getElementById('dm-ext-garage').checked,
+          garageDetails: document.getElementById('dm-ext-garage-details').value.trim(),
+          carport: document.getElementById('dm-ext-carport').checked,
+          parking: document.getElementById('dm-ext-parking').value.trim(),
+          petanque: document.getElementById('dm-ext-petanque').checked,
+          pool: document.getElementById('dm-ext-pool').checked,
+          poolSize: document.getElementById('dm-ext-pool-size').value.trim(),
+          poolTreatment: document.getElementById('dm-ext-pool-treatment').value,
+          poolHeated: document.getElementById('dm-ext-pool-heated').checked,
+          jacuzzi: document.getElementById('dm-ext-jacuzzi').checked,
+          summerKitchen: document.getElementById('dm-ext-summer-kitchen').checked
+        };
+        p.garage = p.exterior.garage;
+        p.pool = p.exterior.pool;
+        p.views = {
+          sea: document.getElementById('dm-view-sea').checked,
+          mountain: document.getElementById('dm-view-mountain').checked
+        };
+        p.location = {
+          transit: document.getElementById('dm-loc-transit').value.trim(),
+          work: document.getElementById('dm-loc-work').value.trim(),
+          village: document.getElementById('dm-loc-village').value.trim(),
+          beach: document.getElementById('dm-loc-beach').value.trim(),
+          supermarket: document.getElementById('dm-loc-supermarket').value.trim()
+        };
+        p.pieces = clone(editingPieces);
+        p.photos = clone(editingPhotos);
+        if (editingPhotos.length > 0) p.image = editingPhotos[0].url;
+        p.linkedListings = clone(editingLinkedListings);
+        p.memberRatings = clone(editingMemberRatings);
+        p.discussion = clone(editingDiscussion);
+        p.address = document.getElementById('dm-address').value.trim();
+        p.gps = document.getElementById('dm-gps').value.trim();
+        p.agency = {
+          name: document.getElementById('dm-agency-name').value.trim(),
+          contact: document.getElementById('dm-agency-contact').value.trim(),
+          phone: document.getElementById('dm-agency-phone').value.trim(),
+          tax: document.getElementById('dm-tax').value ? Number(document.getElementById('dm-tax').value) : null,
+          heating: document.getElementById('dm-heating').value.trim(),
+          notes: document.getElementById('dm-agency-notes').value.trim()
+        };
+        p.visit = {
+          date: document.getElementById('dm-visit-date').value,
+          time: document.getElementById('dm-visit-time').value,
+          rating: Number(document.getElementById('dm-rating').value) || 0,
+          pros: document.getElementById('dm-pros').value.trim(),
+          cons: document.getElementById('dm-cons').value.trim()
+        };
+        pendingMergeIds.forEach(mergedId => {
+          const merged = properties.find(x => x.id === mergedId);
+          if (merged) { merged.status = 'rejected'; syncPropertyToCloud(merged); }
+        });
+        pendingMergeIds = [];
+        saveState(); syncPropertyToCloud(p);
+        document.getElementById('detail-modal').classList.add('hidden');
+        renderAll(); showToast('Fiche et pièces enregistrées !');
+      });
+
+      function boot() {
+        try {
+          const userInput = document.getElementById('active-user-input');
+          if (userInput) userInput.value = safeReadStr(STORAGE_KEYS.activeUser) || 'Marie';
+          switchTab('new');
+          renderAll();
+          registerServiceWorkerSafe();
+          updateGeminiBadge();
+          handleSharedListing();
+
+          const savedUrl = safeReadStr(STORAGE_KEYS.sbUrl);
+          const savedKey = safeReadStr(STORAGE_KEYS.sbKey);
+          document.getElementById('sb-url-input').value = savedUrl;
+          document.getElementById('sb-key-input').value = savedKey;
+          if (savedUrl && savedKey) setTimeout(() => connectToSupabase(savedUrl, savedKey, true), 400);
+          else updateCloudStatusUI(false, 'Local');
+        } catch (err) {
+          console.error('Erreur démarrage ImmoTrack :', err);
+        }
+      }
+
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+      else boot();
+    })();
+  </script>
+</body>
+</html>
