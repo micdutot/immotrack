@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Photothèque</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Photothèque</h1>
+  <nav aria-label="Sections">
+    <a href="#photos">Photos</a><a href="#albums">Albums</a><a href="#diaporamas">Diaporamas</a>
+    <a href="#doublons">Doublons</a><a href="#disques">Disques</a>
+  </nav>
+</header>
+<div id="tache" role="status" hidden></div>
+<main id="vue"></main>
+<div id="selection" role="toolbar" aria-label="Actions sur la sélection" hidden></div>
+<div id="message" role="alert" hidden></div>
+<dialog id="dialogue"></dialog>
+<div id="loupe" role="dialog" aria-modal="true" aria-label="Photo" hidden></div>
+<div id="lecteur" role="dialog" aria-modal="true" aria-label="Diaporama" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+# Photothèque
+
+Retrouver, trier et projeter les photos rangées sur vos disques durs. L'application tourne sur votre
+ordinateur et s'affiche dans votre navigateur. Aucune photo n'est envoyée sur Internet.
+
+## Démarrer
+
+Il faut [Python](https://www.python.org/downloads/) 3.10 ou plus récent. Sous Windows, cochez
+« Add Python to PATH » pendant l'installation.
+
+| Système | Lancement |
+|---|---|
+| Windows | double-clic sur `lancer.bat` |
+| macOS | double-clic sur `lancer.command` (la première fois : clic droit, puis Ouvrir) |
+| Linux | `./lancer.command` |
+
+Le premier lancement installe les composants nécessaires et demande une connexion Internet. Ensuite,
+l'application fonctionne hors ligne. Laissez la fenêtre noire ouverte ; fermez-la pour quitter.
+
+## Ce qu'elle fait
+
+- **Disques** : ajoutez un dossier ou un disque entier. Un disque débranché garde ses favoris et ses
+  albums ; s'il change de lettre ou de nom, utilisez « Changer l'emplacement ».
+- **Photos** : classement par mois, recherche (« été 2023 », « Corse », « Noël »), favoris, photos masquées.
+- **Albums** : regroupez des photos sans déplacer les fichiers.
+- **Doublons** : liste les fichiers strictement identiques. La suppression reste à votre charge.
+- **Diaporamas** : décrivez ce que vous voulez, ajustez, puis lancez en plein écran ou créez une vidéo MP4,
+  avec musique si vous le souhaitez. Les vidéos vont dans le dossier `Diaporamas` de votre dossier personnel.
+
+Exemples de demandes : « Été 2023 en Corse, 3 minutes », « Noël, toutes les années »,
+« 40 photos favorites au hasard », « du 3 au 12 août 2022, 4 secondes par photo », « depuis 2020, Léa ».
+
+## Limites
+
+- La recherche porte sur les dates et sur les noms (dossiers, fichiers, albums, appareil), pas sur le
+  contenu des images : « plage » ne trouve que ce qui est nommé ainsi.
+- Formats lus : JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC. Ni les fichiers RAW ni les vidéos.
+- Sans date dans la photo, la date vient du nom du fichier, puis du dossier, puis du fichier lui-même.
+
+## Données
+
+L'index, les favoris, les albums et les vignettes sont dans le dossier `.phototheque` de votre dossier
+personnel. Les fichiers d'origine sont seulement lus.
+
+Tests : `python -m unittest discover -s tests`
