@@ -248,16 +248,22 @@
             <!-- Budget -->
             <div class="space-y-3 bg-slate-50 border border-slate-200/80 rounded-xl p-4">
               <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <i data-lucide="euro" class="w-4 h-4 text-indigo-600"></i> Budget maximum
+                <i data-lucide="euro" class="w-4 h-4 text-indigo-600"></i> Fourchette de prix
               </h3>
-              <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1">Budget cible (€)</label>
-                <input type="number" id="crit-budget" min="0" step="any" required class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label for="crit-budget-min" class="block text-xs font-medium text-slate-600 mb-1">Prix min. (€)</label>
+                  <input type="number" id="crit-budget-min" min="0" step="any" placeholder="Aucun" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+                </div>
+                <div>
+                  <label for="crit-budget" class="block text-xs font-medium text-slate-600 mb-1">Prix max. (€)</label>
+                  <input type="number" id="crit-budget" min="0" step="any" required class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+                </div>
               </div>
               <div>
                 <div class="flex justify-between text-xs mb-1">
-                  <span class="text-slate-600">Tolérance "Voisin" (+%)</span>
-                  <span id="label-budget-tol" class="font-bold text-indigo-600">+10%</span>
+                  <span class="text-slate-600">Tolérance "Voisin" (±%)</span>
+                  <span id="label-budget-tol" class="font-bold text-indigo-600">±10%</span>
                 </div>
                 <input type="range" id="crit-budget-tol" min="0" max="25" step="1" class="w-full accent-indigo-600" />
               </div>
@@ -952,6 +958,7 @@
       };
 
       const DEFAULT_CRITERIA = {
+        budgetMin: 0,
         budget: 360000,
         budgetTol: 10,
         surface: 100,
@@ -1339,6 +1346,11 @@
         if (prop.price > maxBudgetTol) { isOut = true; isExact = false; reasons.push(`Budget dépassé (${formatEur(prop.price)})`); }
         else if (prop.price > maxBudgetExact) { isExact = false; reasons.push(`+${Math.round(((prop.price - maxBudgetExact) / maxBudgetExact) * 100)}% du budget`); }
 
+        const minBudgetExact = Number(criteria.budgetMin) || 0;
+        const minBudgetTol = minBudgetExact * (1 - (Number(criteria.budgetTol) || 0) / 100);
+        if (prop.price < minBudgetTol) { isOut = true; isExact = false; reasons.push(`Sous le prix minimum (${formatEur(prop.price)})`); }
+        else if (prop.price < minBudgetExact) { isExact = false; reasons.push(`-${Math.round(((minBudgetExact - prop.price) / minBudgetExact) * 100)}% sous le prix min.`); }
+
         const minSurfExact = Number(criteria.surface) || 0;
         const minSurfTol = minSurfExact * (1 - (Number(criteria.surfaceTol) || 0) / 100);
         if (prop.surface < minSurfTol) { isOut = true; isExact = false; reasons.push(`Surface insuffisante (${prop.surface} m²)`); }
@@ -1392,7 +1404,7 @@
         document.getElementById('badge-tracked').textContent = trackedCount;
         document.getElementById('badge-compare').textContent = compareIds.length;
         document.getElementById('summary-criteria-text').textContent =
-          `≤ ${formatEur(criteria.budget)} (+${criteria.budgetTol}%) • ≥ ${criteria.surface} m² • ${criteria.rooms}+ ch. • ${(criteria.cities || []).join(', ')}`;
+          `${criteria.budgetMin > 0 ? `${formatEur(criteria.budgetMin)} à ` : '≤ '}${formatEur(criteria.budget)} (±${criteria.budgetTol}%) • ≥ ${criteria.surface} m² • ${criteria.rooms}+ ch. • ${(criteria.cities || []).join(', ')}`;
       }
 
       function renderNewListings() {
@@ -1663,9 +1675,10 @@
       }
 
       function loadCriteriaForm() {
+        document.getElementById('crit-budget-min').value = criteria.budgetMin || '';
         document.getElementById('crit-budget').value = criteria.budget || 360000;
         document.getElementById('crit-budget-tol').value = criteria.budgetTol ?? 10;
-        document.getElementById('label-budget-tol').textContent = '+' + (criteria.budgetTol ?? 10) + '%';
+        document.getElementById('label-budget-tol').textContent = '±' + (criteria.budgetTol ?? 10) + '%';
         document.getElementById('crit-surface').value = criteria.surface || 100;
         document.getElementById('crit-surface-tol').value = criteria.surfaceTol ?? 15;
         document.getElementById('label-surface-tol').textContent = '-' + (criteria.surfaceTol ?? 15) + '%';
@@ -2581,7 +2594,9 @@ ${text}`;
         e.preventDefault();
         const num = id => Number(document.getElementById(id).value) || 0;
         const list = id => document.getElementById(id).value.split(',').map(c => c.trim()).filter(Boolean);
+        if (num('crit-budget-min') > num('crit-budget')) { showToast('Le prix minimum dépasse le prix maximum.'); return; }
         criteria = {
+          budgetMin: num('crit-budget-min'),
           budget: num('crit-budget'),
           budgetTol: num('crit-budget-tol'),
           surface: num('crit-surface'),
@@ -2594,7 +2609,7 @@ ${text}`;
         saveState(); renderAll(); showToast('Critères enregistrés.');
       });
       document.getElementById('crit-budget-tol')?.addEventListener('input', (e) => {
-        document.getElementById('label-budget-tol').textContent = '+' + e.target.value + '%';
+        document.getElementById('label-budget-tol').textContent = '±' + e.target.value + '%';
       });
       document.getElementById('crit-surface-tol')?.addEventListener('input', (e) => {
         document.getElementById('label-surface-tol').textContent = '-' + e.target.value + '%';
