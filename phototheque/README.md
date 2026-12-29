@@ -30,6 +30,17 @@ l'application fonctionne hors ligne. Laissez la fenêtre noire ouverte ; fermez-
 Exemples de demandes : « Été 2023 en Corse, 3 minutes », « Noël, toutes les années »,
 « 40 photos favorites au hasard », « du 3 au 12 août 2022, 4 secondes par photo », « depuis 2020, Léa ».
 
+## Sur une télé (Samsung ou autre)
+
+- **Par le réseau** : créez la vidéo MP4, puis « Envoyer à la télé ». La télé et l'ordinateur doivent être
+  sur le même réseau. La première fois, autorisez Python sur les réseaux privés dans le pare-feu Windows,
+  et acceptez la demande affichée sur la télé. L'application doit rester ouverte pendant la lecture.
+- **Par clé USB** : copiez la vidéo MP4 sur une clé et branchez-la sur la télé.
+- **Par recopie d'écran** : touches Windows + K, choisissez la télé, puis « Lire » dans l'application.
+
+Pendant l'envoi, seule la télé choisie peut lire cette vidéo ; le reste de la photothèque n'est jamais
+accessible depuis le réseau.
+
 ## Limites
 
 - La recherche porte sur les dates et sur les noms (dossiers, fichiers, albums, appareil), pas sur le

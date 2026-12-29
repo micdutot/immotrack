@@ -11,12 +11,14 @@ import urllib.error
 import urllib.request
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from PIL import Image  # noqa: E402
 
 import app  # noqa: E402
 import library  # noqa: E402
+import tele  # noqa: E402
 import video  # noqa: E402
 from requetes import Demande  # noqa: E402
 
@@ -194,6 +196,102 @@ class Export(Base):
         with self.assertRaises(app.Annulee):
             video.exporter(self.b.composer("corse")["photos"], "x", {}, self.tmp / "exports", t)
         self.assertEqual(list((self.tmp / "exports").iterdir()), [])
+
+
+class FausseTele:
+    """Appareil DLNA minimal, qui vient chercher la vidéo comme une vraie télé."""
+
+    def __init__(self):
+        moi = self
+        self.actions, self.video, self.uri = [], None, None
+
+        class R(app.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def repondre(self, corps=b"", code=200):
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(corps)))
+                self.end_headers()
+                self.wfile.write(corps)
+
+            def do_GET(self):
+                self.repondre(b"""<root xmlns="urn:schemas-upnp-org:device-1-0"><device>
+                  <friendlyName>Salon</friendlyName><serviceList><service>
+                  <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
+                  <controlURL>/ctl</controlURL></service></serviceList></device></root>""")
+
+            def do_POST(self):
+                xml = tele.ET.fromstring(self.rfile.read(int(self.headers["Content-Length"])))
+                action = self.headers["SOAPACTION"].strip('"').split("#")[1]
+                moi.actions.append(action)
+                if action == "SetAVTransportURI":
+                    moi.uri = next(x.text for x in xml.iter() if x.tag == "CurrentURI")
+                    didl = next(x.text for x in xml.iter() if x.tag == "CurrentURIMetaData")
+                    assert moi.uri in [x.text for x in tele.ET.fromstring(didl).iter()]
+                if action == "Play" and moi.actions.count("Play") == 1:
+                    return self.repondre(code=500)  # « pas encore prête »
+                if action == "Play":
+                    req = urllib.request.Request(moi.uri, headers={"Range": "bytes=4-"})
+                    with tele._reseau.open(req) as f:
+                        moi.video = (f.status, f.headers["Content-Range"], f.read())
+                self.repondre()
+        self.serveur = app.Serveur(("127.0.0.1", 0), R)
+        threading.Thread(target=self.serveur.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.serveur.server_port}/dmr"
+
+    def fermer(self):
+        self.serveur.shutdown()
+        self.serveur.server_close()
+
+
+class Tele(Base):
+    def setUp(self):
+        super().setUp()
+        self.tv = FausseTele()
+        self.addCleanup(self.tv.fermer)
+        (self.tmp / "exports").mkdir()
+        (self.tmp / "exports" / "Été & Noël.mp4").write_bytes(b"0123456789")
+        t = tele._decrire(self.tv.url)
+        self.assertEqual((t["nom"], t["ip"]), ("Salon", "127.0.0.1"))
+        self.id = t["commande"]
+        self.appli.teles[self.id] = t
+
+    def test_envoi(self):
+        self.appli.envoyer_tele(self.id, "Été & Noël.mp4")
+        d = self.appli.diffusion
+        self.addCleanup(d.fermer)
+        self.assertEqual(self.tv.actions, ["Stop", "SetAVTransportURI", "Play", "Play"])
+        self.assertEqual(self.tv.video, (206, "bytes 4-9/10", b"456789"))
+        self.appli.post("teles/commande", {"action": "Pause"})
+        self.assertEqual(self.tv.actions[-1], "Pause")
+        with self.assertRaises(urllib.error.HTTPError):  # sans le jeton
+            tele._reseau.open(d.url.replace(d.jeton, "x"))
+        d.tele = {**d.tele, "ip": "192.0.2.1"}  # une autre machine
+        with self.assertRaises(urllib.error.HTTPError):
+            tele._reseau.open(d.url)
+
+    def test_seules_les_videos_creees(self):
+        for nom in ("../Disque/Corse/a.jpg", "absente.mp4", None):
+            with self.assertRaises(library.Erreur):
+                self.appli.envoyer_tele(self.id, nom)
+
+    def test_decouverte_par_ip(self):
+        s = tele.socket.socket(tele.socket.AF_INET, tele.socket.SOCK_DGRAM)
+        self.addCleanup(s.close)
+        try:
+            s.bind(("127.0.0.1", 1900))
+        except OSError:
+            self.skipTest("port 1900 occupé")
+
+        def repondre():
+            _, qui = s.recvfrom(2000)
+            s.sendto(f"HTTP/1.1 200 OK\r\nLOCATION: {self.tv.url}\r\n\r\n".encode(), qui)
+        threading.Thread(target=repondre, daemon=True).start()
+        with mock.patch.object(tele, "_adresses_locales", lambda: {"127.0.0.1"}):
+            self.assertEqual([t["nom"] for t in tele.chercher("127.0.0.1", 1)], ["Salon"])
+        with self.assertRaises(library.Erreur):
+            tele.chercher("exemple.fr")
 
 
 class Http(Base):

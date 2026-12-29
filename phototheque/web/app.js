@@ -65,7 +65,7 @@ function suivre(t) {
   suivi = setTimeout(async () => {
     try {
       const n = await api("tache");
-      if (n.etat !== "en cours") { await rafraichir(); if (n.genre !== "export") naviguer(); }
+      if (n.etat !== "en cours") { await rafraichir(); if (n.genre !== "export") naviguer(); else if (location.hash === "#diaporamas") pageDiaporamas(); }
       suivre(n);
     } catch (e) { dire(e.message); }
   }, 700);
@@ -91,6 +91,7 @@ function afficherTache(t) {
     const r = t.resultat;
     z.replaceChildren(el("b", {}, "Vidéo prête"), el("span", {}, r.fichier),
       r.ignorees ? el("span", {className: "alerte"}, pluriel(r.ignorees, "photo inaccessible", "photos inaccessibles")) : "",
+      bouton("Envoyer à la télé", () => envoyerTele(r.fichier.split(/[\\/]/).pop())),
       bouton("Ouvrir le dossier", () => api("exports/ouvrir", {})), fermer);
   } else {
     const r = t.resultat, m = [r.ajoutees ? pluriel(r.ajoutees, "nouvelle photo", "nouvelles photos") : "Aucune nouvelle photo"];
@@ -295,6 +296,29 @@ function choisirAlbum(ids) {
   if (!etat.albums.length) nom.focus();
 }
 
+function envoyerTele(video) {
+  const zone = el("div"), ip = el("input", {placeholder: "Adresse IP de la télé, par exemple 192.168.1.25", "aria-label": "Adresse IP de la télé"});
+  const attendre = t => zone.replaceChildren(el("p", {role: "status"}, t));
+  async function chercher() {
+    attendre("Recherche des télés sur votre réseau…");
+    let t = [];
+    try { t = await api("teles/chercher", {ip: ip.value}); } catch (e) { dire(e.message); }
+    zone.replaceChildren(t.length ? el("div", {className: "liste", style: "height:auto"}, t.map(x => bouton(`${x.nom} (${x.ip})`, () => envoyer(x))))
+      : el("p", {}, "Aucune télé trouvée. Vérifiez qu'elle est allumée et sur le même réseau que cet ordinateur, ou indiquez son adresse IP (sur la télé : Paramètres, Réseau, État du réseau)."),
+      ip, el("div", {className: "fin"}, bouton("Chercher à nouveau", chercher)));
+  }
+  async function envoyer(x) {
+    attendre(`Envoi à « ${x.nom} ». Si la télé demande une autorisation, acceptez-la avec la télécommande.`);
+    try { await api("teles/envoyer", {id: x.id, video}); } catch (e) { dire(e.message); return chercher(); }
+    const c = (t, action) => bouton(t, () => api("teles/commande", {action}));
+    zone.replaceChildren(el("p", {}, `Le diaporama est lancé sur « ${x.nom} ». Laissez l'application ouverte jusqu'à la fin.`),
+      el("div", {className: "barre"}, c("Pause", "Pause"), c("Reprendre", "Play"), c("Arrêter", "Stop")));
+  }
+  ip.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); chercher(); } });
+  const d = dialogue(el("h2", {}, "Envoyer à la télé"), el("p", {className: "doux"}, video), zone, el("div", {className: "fin"}, bouton("Fermer", () => d.close())));
+  chercher();
+}
+
 /* ---------- Disques ---------- */
 function ajouterSource() {
   choisirFichier("Choisir un dossier de photos", false, "Ajouter ce dossier", async chemin => {
@@ -345,7 +369,7 @@ async function pageDoublons() {
 
 /* ---------- Diaporamas ---------- */
 async function pageDiaporamas() {
-  const sauves = await api("diaporamas");
+  const [sauves, videos] = await Promise.all([api("diaporamas"), api("videos")]);
   if (!location.hash.startsWith("#diaporamas")) return;
   const champ = el("input", {value: diapo.demande, placeholder: "Été 2023 en Corse, 3 minutes", "aria-label": "Décrivez le diaporama voulu"});
   async function composer(texte) {
@@ -367,7 +391,11 @@ async function pageDiaporamas() {
         await pageDiaporamas(); scrollTo(0, 0); }),
       bouton("Supprimer", async () => {
         if (!await confirmer(`Supprimer « ${s.name} » ?`, "Les photos et les vidéos déjà créées sont conservées.", "Supprimer")) return;
-        await api("diaporamas/supprimer", {id: s.id}); if (diapo.id === s.id) diapo.id = null; pageDiaporamas(); })))] : []));
+        await api("diaporamas/supprimer", {id: s.id}); if (diapo.id === s.id) diapo.id = null; pageDiaporamas(); })))] : []),
+    ...(videos.length ? [el("h3", {}, "Vidéos créées"), ...videos.map(v => el("div", {className: "ligne"},
+      el("div", {className: "nom"}, v.nom, el("small", {}, poids(v.taille))),
+      bouton("Envoyer à la télé", () => envoyerTele(v.nom)),
+      bouton("Montrer le fichier", () => api("videos/montrer", {nom: v.nom}))))] : []));
 }
 
 function editeur() {

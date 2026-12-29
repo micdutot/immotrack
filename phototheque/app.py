@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import tele
 import video
 from library import Bibliotheque, Erreur
 
@@ -48,7 +49,41 @@ class Application:
         self.bib = Bibliotheque(donnees)
         self.exports = Path(exports)
         self.tache = None
+        self.teles, self.diffusion = {}, None
+        self.verrou_tele = threading.Lock()
         self.verrou = threading.Lock()
+
+    def videos(self):
+        try:
+            fichiers = [f for f in self.exports.glob("*.mp4") if not f.name.endswith(".partiel.mp4")]
+            fichiers.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+            return [{"nom": f.name, "taille": f.stat().st_size} for f in fichiers]
+        except OSError:
+            return []
+
+    def _video(self, nom):
+        if nom not in [v["nom"] for v in self.videos()]:
+            raise Erreur("Cette vidéo n'existe plus.")
+        return self.exports / nom
+
+    def chercher_teles(self, ip):
+        trouvees = tele.chercher(ip)
+        self.teles.update({t["commande"]: t for t in trouvees})
+        return [{"id": t["commande"], "nom": t["nom"], "ip": t["ip"]} for t in trouvees]
+
+    def envoyer_tele(self, id_, nom):
+        fichier = self._video(nom)
+        if id_ not in self.teles:
+            raise Erreur("Télé inconnue. Relancez la recherche.")
+        if not self.verrou_tele.acquire(blocking=False):
+            raise Erreur("Un envoi vers la télé est déjà en cours.")
+        try:
+            if self.diffusion:
+                self.diffusion.fermer()
+                self.diffusion = None
+            self.diffusion = tele.Diffusion(self.teles[id_], fichier, fichier.stem)
+        finally:
+            self.verrou_tele.release()
 
     def lancer(self, genre, fonction):
         with self.verrou:
@@ -91,6 +126,8 @@ class Application:
             return b.composer(q.get("q", ""))
         if route == "diaporamas":
             return b.diaporamas()
+        if route == "videos":
+            return self.videos()
         if route == "parcourir":
             return parcourir(q.get("chemin", ""), bool(q.get("audio")))
         raise KeyError(route)
@@ -137,6 +174,16 @@ class Application:
             photos, titre = b.par_ids(ids), (d.get("nom") or "Diaporama").strip()
             return self.lancer("export", lambda t: video.exporter(
                 photos, titre, d["reglages"], self.exports, t))
+        if route == "teles/chercher":
+            return self.chercher_teles((d.get("ip") or "").strip())
+        if route == "teles/envoyer":
+            return self.envoyer_tele(d.get("id"), d.get("video"))
+        if route == "teles/commande":
+            if not self.diffusion:
+                raise Erreur("Aucune vidéo n'est envoyée à la télé.")
+            return self.diffusion.commander(d.get("action"))
+        if route == "videos/montrer":
+            return montrer(str(self._video(d.get("nom"))))
         if route == "exports/ouvrir":
             fichier = (self.tache and self.tache.resultat or {}).get("fichier")
             return montrer(fichier or str(self.exports))
