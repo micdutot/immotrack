@@ -361,28 +361,37 @@
           </span>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <form id="sb-form" class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Project URL Supabase</label>
-            <input type="url" id="sb-url-input" placeholder="https://xxxxxxxxxxxx.supabase.co" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+            <input type="url" id="sb-url-input" required placeholder="https://xxxxxxxxxxxx.supabase.co" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Anon Key (clé publique)</label>
-            <input type="password" id="sb-key-input" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Clé publique (publishable ou anon)</label>
+            <input type="text" id="sb-key-input" required autocomplete="off" spellcheck="false" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
           </div>
-        </div>
+          <div>
+            <label for="sb-email-input" class="block text-xs font-semibold text-slate-700 mb-1">Votre e-mail</label>
+            <input type="email" id="sb-email-input" required autocomplete="username" placeholder="prenom@exemple.fr" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+          <div>
+            <label for="sb-password-input" class="block text-xs font-semibold text-slate-700 mb-1">Mot de passe</label>
+            <input type="password" id="sb-password-input" required autocomplete="current-password" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+        </form>
 
         <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-xs text-slate-600 space-y-1">
-          <p class="font-semibold text-slate-800">Structure Supabase attendue :</p>
-          <p>Table <code class="bg-white border border-slate-200 px-1.5 py-0.5 rounded font-mono text-indigo-700">annonces</code> avec <code class="bg-white border border-slate-200 px-1.5 py-0.5 rounded font-mono text-indigo-700">id</code> (text, Primary Key) et <code class="bg-white border border-slate-200 px-1.5 py-0.5 rounded font-mono text-indigo-700">data</code> (jsonb).</p>
+          <p class="font-semibold text-slate-800">Accès réservé à la famille</p>
+          <p>Chaque membre se connecte avec son propre compte, créé par l'administrateur dans Supabase. La base se prépare avec le fichier <code class="bg-white border border-slate-200 px-1.5 py-0.5 rounded font-mono text-indigo-700">supabase/setup.sql</code>.</p>
+          <p id="sb-session-info" class="hidden font-semibold text-emerald-700"></p>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
           <button type="button" id="sb-disconnect-btn" data-action="sb-disconnect" class="hidden text-xs font-semibold text-rose-600 hover:bg-rose-50 px-3.5 py-2 rounded-xl transition inline-flex items-center gap-1.5 cursor-pointer">
-            <i data-lucide="unplug" class="w-4 h-4"></i> Se déconnecter (Local)
+            <i data-lucide="unplug" class="w-4 h-4"></i> Se déconnecter
           </button>
-          <button type="button" data-action="sb-connect" class="ml-auto bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-5 py-2.5 rounded-xl shadow-sm transition inline-flex items-center gap-2 cursor-pointer">
-            <i data-lucide="refresh-cw" class="w-4 h-4"></i> Tester & Connecter
+          <button type="submit" form="sb-form" id="sb-connect-btn" class="disabled:opacity-60 ml-auto bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-5 py-2.5 rounded-xl shadow-sm transition inline-flex items-center gap-2 cursor-pointer">
+            <i data-lucide="refresh-cw" class="w-4 h-4"></i> Se connecter
           </button>
         </div>
       </div>
@@ -937,6 +946,7 @@
         compare: 'immotrack_compare_v4',
         sbUrl: 'immotrack_supabase_url',
         sbKey: 'immotrack_supabase_key',
+        sbAuth: 'immotrack_supabase_auth',
         geminiKey: 'immotrack_gemini_key',
         activeUser: 'immotrack_active_user'
       };
@@ -2243,24 +2253,77 @@ ${text}`;
         }
       }
 
-      async function connectToSupabase(url, key, silent) {
+      function describeSupabaseError(err) {
+        const code = err?.code || '';
+        if (code === 'invalid_credentials') return 'E-mail ou mot de passe incorrect.';
+        if (code === 'email_not_confirmed') return "Compte non confirmé : l'administrateur doit le valider dans Supabase.";
+        if (code === 'not_member') return "Ce compte n'est pas autorisé : ajoutez son e-mail à la table « membres ».";
+        if (code === 'PGRST202' || code === '42P01' || code === 'PGRST205') return 'Base à mettre à jour : exécutez supabase/setup.sql dans Supabase.';
+        return 'Connexion Supabase impossible : mode local maintenu.';
+      }
+
+      function updateSessionInfo(email) {
+        const info = document.getElementById('sb-session-info');
+        if (!info) return;
+        info.textContent = email ? `Connecté : ${email}` : '';
+        info.classList.toggle('hidden', !email);
+      }
+
+      // Libère le client en cours, sans fermer la session enregistrée.
+      async function closeSupabaseClient() {
+        const client = supabaseClient, channel = supabaseChannel;
+        supabaseClient = null;
+        supabaseChannel = null;
+        try {
+          if (client) await client.auth.stopAutoRefresh();
+          if (client && channel) await client.removeChannel(channel);
+        } catch {}
+      }
+
+      // Avec credentials : connexion par e-mail. Sans : reprise de la session enregistrée.
+      async function connectToSupabase(url, key, silent, credentials) {
+        await closeSupabaseClient();
+        updateCloudStatusUI(false, 'Local');
+        updateSessionInfo('');
         try {
           if (!window.supabase || typeof window.supabase.createClient !== 'function') throw new Error('SDK Supabase indisponible.');
-          supabaseClient = window.supabase.createClient(url, key);
-          const { data, error } = await supabaseClient.from('annonces').select('id, data');
+          const client = window.supabase.createClient(url, key, { auth: { storageKey: STORAGE_KEYS.sbAuth, detectSessionInUrl: false } });
+          supabaseClient = client;
+
+          let session = null;
+          if (credentials) {
+            const { data, error } = await client.auth.signInWithPassword(credentials);
+            if (error) throw error;
+            session = data.session;
+          } else {
+            const { data, error } = await client.auth.getSession();
+            if (error) throw error;
+            session = data.session;
+          }
+          if (!session) { updateCloudStatusUI(false, 'Se connecter'); return; }
+
+          // Sans ce contrôle, un compte non autorisé verrait simplement une liste vide.
+          const { data: isMember, error: memberError } = await client.rpc('est_membre');
+          if (memberError) throw memberError;
+          if (isMember !== true) throw Object.assign(new Error('Compte non autorisé'), { code: 'not_member' });
+
+          const { data, error } = await client.from('annonces').select('id, data');
           if (error) throw error;
+          if (client !== supabaseClient) return;
           if (data && data.length > 0) {
             properties = data.map(r => r.data).filter(Boolean);
             saveState();
             renderAll();
           } else if (properties.length > 0) {
-            await supabaseClient.from('annonces').upsert(properties.map(p => ({ id: p.id, data: p })), { onConflict: 'id' });
+            const { error: uploadError } = await client.from('annonces').upsert(properties.map(p => ({ id: p.id, data: p })), { onConflict: 'id' });
+            if (uploadError) throw uploadError;
           }
-          if (supabaseChannel) await supabaseClient.removeChannel(supabaseChannel);
-          supabaseChannel = supabaseClient
+          if (client !== supabaseClient) return;
+          supabaseChannel = client
             .channel('annonces-live')
             .on('postgres_changes', { event: '*', schema: 'public', table: 'annonces' }, (payload) => {
               try {
+                if (client !== supabaseClient) return;
                 if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
                   const inc = payload.new?.data;
                   if (!inc) return;
@@ -2273,31 +2336,45 @@ ${text}`;
                 }
               } catch {}
             }).subscribe();
+          client.auth.onAuthStateChange((event) => {
+            if (event !== 'SIGNED_OUT' || client !== supabaseClient) return;
+            updateCloudStatusUI(false, 'Se connecter');
+            updateSessionInfo('');
+            showToast('Session expirée : reconnectez-vous pour synchroniser.');
+          });
           updateCloudStatusUI(true, 'Synchronisé');
+          updateSessionInfo(session.user?.email || '');
           if (!silent) showToast('Synchronisation Famille activée !');
-        } catch {
+        } catch (err) {
+          console.warn('Connexion Supabase :', err?.message || err);
           updateCloudStatusUI(false, 'Local');
-          if (!silent) showToast('Connexion Supabase impossible : mode local maintenu.');
+          if (!silent || err?.code) showToast(describeSupabaseError(err));
         }
       }
 
       async function disconnectSupabase() {
-        const client = supabaseClient, channel = supabaseChannel;
-        supabaseClient = null;
-        supabaseChannel = null;
-        safeRemove(STORAGE_KEYS.sbUrl);
-        safeRemove(STORAGE_KEYS.sbKey);
+        const client = supabaseClient;
+        await closeSupabaseClient();
         updateCloudStatusUI(false, 'Local');
-        try { if (client && channel) await client.removeChannel(channel); } catch {}
+        updateSessionInfo('');
+        try { if (client) await client.auth.signOut({ scope: 'local' }); } catch {}
+        // signOut peut échouer hors ligne : la session est effacée de l'appareil dans tous les cas.
+        safeRemove(STORAGE_KEYS.sbAuth);
       }
 
       async function syncPropertyToCloud(prop) {
         if (!isCloudConnected || !supabaseClient || !prop) return;
-        try { await supabaseClient.from('annonces').upsert({ id: prop.id, data: prop }, { onConflict: 'id' }); } catch {}
+        try {
+          const { error } = await supabaseClient.from('annonces').upsert({ id: prop.id, data: prop }, { onConflict: 'id' });
+          if (error) throw error;
+        } catch { showToast('Modification enregistrée ici, mais non synchronisée.'); }
       }
       async function deletePropertyFromCloud(id) {
         if (!isCloudConnected || !supabaseClient || !id) return;
-        try { await supabaseClient.from('annonces').delete().eq('id', id); } catch {}
+        try {
+          const { error } = await supabaseClient.from('annonces').delete().eq('id', id);
+          if (error) throw error;
+        } catch { showToast('Suppression non synchronisée.'); }
       }
 
       // --- Événements délégués ---
@@ -2459,15 +2536,6 @@ ${text}`;
             if (key) safeWriteStr(STORAGE_KEYS.geminiKey, key); else safeRemove(STORAGE_KEYS.geminiKey);
             updateGeminiBadge();
             showToast(key ? 'Clé IA enregistrée.' : 'Clé IA supprimée.');
-          } else if (action === 'sb-connect') {
-            const url = document.getElementById('sb-url-input').value.trim();
-            const key = document.getElementById('sb-key-input').value.trim();
-            if (!url || !key) { showToast("Renseignez l'URL et la clé Supabase."); return; }
-            connectToSupabase(url, key, false).then(() => {
-              if (!isCloudConnected) return;
-              safeWriteStr(STORAGE_KEYS.sbUrl, url);
-              safeWriteStr(STORAGE_KEYS.sbKey, key);
-            });
           } else if (action === 'sb-disconnect') {
             disconnectSupabase();
             showToast('Déconnecté : mode local activé.');
@@ -2489,6 +2557,23 @@ ${text}`;
         } catch (err) {
           console.error('Erreur action UI :', action, err);
         }
+      });
+
+      document.getElementById('sb-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const val = id => document.getElementById(id).value;
+        const url = val('sb-url-input').trim();
+        const key = val('sb-key-input').trim();
+        const btn = document.getElementById('sb-connect-btn');
+        btn.disabled = true;
+        try {
+          await connectToSupabase(url, key, false, { email: val('sb-email-input').trim(), password: val('sb-password-input') });
+          if (isCloudConnected) {
+            safeWriteStr(STORAGE_KEYS.sbUrl, url);
+            safeWriteStr(STORAGE_KEYS.sbKey, key);
+            document.getElementById('sb-password-input').value = '';
+          }
+        } finally { btn.disabled = false; }
       });
 
       // Critères, filtres et membre actif
