@@ -1353,11 +1353,14 @@
 
         const minSurfExact = Number(criteria.surface) || 0;
         const minSurfTol = minSurfExact * (1 - (Number(criteria.surfaceTol) || 0) / 100);
-        if (prop.surface < minSurfTol) { isOut = true; isExact = false; reasons.push(`Surface insuffisante (${prop.surface} m²)`); }
+        // 0 = information absente (fréquent dans les alertes e-mail) : à vérifier, pas à exclure.
+        if (!Number(prop.surface)) { isExact = false; reasons.push('Surface à vérifier'); }
+        else if (prop.surface < minSurfTol) { isOut = true; isExact = false; reasons.push(`Surface insuffisante (${prop.surface} m²)`); }
         else if (prop.surface < minSurfExact) { isExact = false; reasons.push(`-${Math.round(minSurfExact - prop.surface)} m²`); }
 
         const minRooms = Number(criteria.rooms) || 1;
-        if ((prop.rooms || 0) < minRooms - 1) { isOut = true; isExact = false; reasons.push(`${prop.rooms} ch. (min ${minRooms})`); }
+        if (!Number(prop.rooms)) { isExact = false; reasons.push('Chambres à vérifier'); }
+        else if ((prop.rooms || 0) < minRooms - 1) { isOut = true; isExact = false; reasons.push(`${prop.rooms} ch. (min ${minRooms})`); }
         else if ((prop.rooms || 0) < minRooms) { isExact = false; reasons.push('1 ch. en moins'); }
 
         const pCity = normalize(prop.city);
