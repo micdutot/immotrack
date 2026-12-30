@@ -48,7 +48,31 @@ function tester() {
   console.log('E-mail lu : ' + message.getSubject());
   const biens = extraire_(message);
   console.log(biens.length + ' annonce(s) trouvée(s).');
+  biens.forEach(b => { b.url = lienDefinitif_(b.url); });
   biens.forEach(b => console.log([b.title, b.city, b.price + ' €', b.surface + ' m²', b.rooms + ' ch.', b.url].join(' | ')));
+}
+
+/** À lancer une fois : remplace les liens de suivi déjà enregistrés par l'adresse de l'annonce, si possible. */
+function reparerLiens() {
+  const debut = Date.now(), session = connexion_();
+  const base = session.url + '/rest/v1/annonces?';
+  const lignes = appel_(base + 'select=id,url:data-%3E%3Eurl,statut:data-%3E%3Estatus&id=like.mail-*&order=id.desc&limit=1000',
+    { method: 'get', headers: session.headers }, 'Supabase').filter(l => l.url && l.statut !== 'rejected');
+  let repares = 0, vus = 0;
+  for (const ligne of lignes) {
+    if (Date.now() - debut > 270000) { console.warn('Temps limite atteint : relancez reparerLiens pour continuer.'); break; }
+    vus++;
+    const lien = lienDefinitif_(ligne.url);
+    if (lien === ligne.url) continue;
+    // Fiche relue juste avant l'écriture, pour ne pas écraser une modification de la famille.
+    const filtre = 'id=eq.' + encodeURIComponent(ligne.id);
+    const fiche = appel_(base + 'select=data&' + filtre, { method: 'get', headers: session.headers }, 'Supabase')[0];
+    if (!fiche || fiche.data.url !== ligne.url) continue;
+    fiche.data.url = lien;
+    appel_(base + filtre, { method: 'patch', headers: session.headers, payload: { data: fiche.data } }, 'Supabase');
+    repares++;
+  }
+  console.log(vus + ' lien(s) vérifié(s), ' + repares + ' réparé(s). Les autres sont déjà directs ou ne sont plus récupérables.');
 }
 
 function relever() {
@@ -74,6 +98,7 @@ function relever() {
           connus.add(cle);
           return true;
         });
+        nouveaux.forEach(b => { b.url = lienDefinitif_(b.url); });
         if (nouveaux.length) enregistrer_(session, nouveaux);
         ajouts += nouveaux.length;
       } catch (err) {
@@ -149,6 +174,56 @@ function lireContenu_(html) {
     liens: liens,
     images: images
   };
+}
+
+// --- Liens ---
+
+/**
+ * Les alertes contiennent des liens de suivi qui expirent. On suit leurs redirections
+ * pour garder l'adresse de l'annonce. En cas d'échec, le lien d'origine est conservé.
+ */
+function lienDefinitif_(depart) {
+  let url = depart, trouve = depart;
+  try {
+    for (let i = 0; url && i < 8; i++) {
+      const rep = UrlFetchApp.fetch(url, { followRedirects: false, muteHttpExceptions: true });
+      url = suivant_(url, rep);
+      if (url && estAnnonce_(url)) trouve = url;
+    }
+  } catch (err) {
+    console.warn('Lien non vérifié : ' + String(err.message).slice(0, 80));
+  }
+  return trouve === depart ? depart : sansSuivi_(trouve);
+}
+
+/** Adresse de redirection (en-tête Location ou balise meta refresh), ou '' s'il n'y en a pas. */
+function suivant_(url, rep) {
+  const code = rep.getResponseCode();
+  let cible = '';
+  if (code >= 300 && code < 400) {
+    const entetes = rep.getAllHeaders();
+    const nom = Object.keys(entetes).find(n => n.toLowerCase() === 'location');
+    cible = nom ? [].concat(entetes[nom])[0] : '';
+  } else if (code === 200) {
+    const meta = rep.getContentText().match(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh[^>]*>/i);
+    const m = meta && meta[0].match(/url\s*=\s*['"]?([^'">]+)/i);
+    cible = m ? decoder_(m[1]).trim() : '';
+  }
+  const origine = url.match(/^(https?:)\/\/[^\/?#]+/i);
+  if (cible.startsWith('//')) cible = origine[1] + cible;
+  else if (cible.startsWith('/')) cible = origine[0] + cible;
+  return /^https?:\/\//i.test(cible) ? cible : '';
+}
+
+/** Une page d'annonce a un numéro dans son adresse, contrairement à un accueil ou une page « lien expiré ». */
+function estAnnonce_(url) {
+  return /\d{5,}/.test(url.replace(/^https?:\/\/[^\/?#]+/i, '').split(/[?#]/)[0]);
+}
+
+function sansSuivi_(url) {
+  const [chemin, parametres] = url.split('#')[0].split('?');
+  const utiles = (parametres || '').split('&').filter(p => p && !/^(utm_|at_|xtor|cmp=|m=)/i.test(p));
+  return chemin + (utiles.length ? '?' + utiles.join('&') : '');
 }
 
 // --- Extraction par Gemini ---
