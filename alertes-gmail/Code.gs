@@ -20,6 +20,7 @@ const MODELE = 'gemini-3.5-flash-lite';
 const MAX_EMAILS = 8;      // par passage
 const MAX_ESSAIS = 3;      // pour un e-mail illisible
 const MAX_TEXTE = 60000;
+const PAUSES = [5, 15, 30]; // secondes d'attente avant chaque nouvel essai si Gemini est surchargé
 
 function installer() {
   connexion_();
@@ -62,9 +63,9 @@ function relever() {
 
     const session = connexion_();
     const connus = annoncesConnues_(session);
-    let ajouts = 0;
+    let ajouts = 0, lus = 0;
 
-    messages.forEach(message => {
+    for (const message of messages) {
       const id = message.getId();
       try {
         const nouveaux = extraire_(message).filter(b => {
@@ -77,20 +78,26 @@ function relever() {
         ajouts += nouveaux.length;
       } catch (err) {
         // Panne ou quota : on s'arrête, l'e-mail sera repris au prochain passage.
+        // Une panne passagère ne devient une erreur (signalée par Google) qu'après 24 h de retard.
+        if (err.passager && Date.now() - message.getDate().getTime() < 24 * 3600 * 1000) {
+          console.warn('Service momentanément indisponible, reprise au prochain passage. ' + err.message);
+          break;
+        }
         if (!err.illisible) throw err;
         essais[id] = (essais[id] || 0) + 1;
         console.warn('E-mail illisible (' + essais[id] + '/' + MAX_ESSAIS + ') : ' + message.getSubject());
         if (essais[id] < MAX_ESSAIS) {
           props.setProperty('ESSAIS', JSON.stringify(essais));
-          return;
+          continue;
         }
       }
       delete essais[id];
       traites.push(id);
+      lus++;
       props.setProperty('ESSAIS', JSON.stringify(essais));
       props.setProperty('TRAITES', JSON.stringify(traites.slice(-350)));
-    });
-    console.log(messages.length + ' e-mail(s) lu(s), ' + ajouts + ' annonce(s) ajoutée(s).');
+    }
+    console.log(lus + ' e-mail(s) lu(s), ' + ajouts + ' annonce(s) ajoutée(s).');
   } finally {
     verrou.releaseLock();
   }
@@ -158,7 +165,7 @@ Chaque élément : {"titre": string, "ville": string, "prix": number|null, "surf
 E-MAIL :
 ${contenu.texte}`;
 
-  const rep = appel_('https://generativelanguage.googleapis.com/v1beta/models/' + MODELE + ':generateContent', {
+  const rep = appelPatient_('https://generativelanguage.googleapis.com/v1beta/models/' + MODELE + ':generateContent', {
     method: 'post',
     headers: { 'x-goog-api-key': reglage_('GEMINI_KEY') },
     payload: { contents: [{ parts: [{ text: consigne }] }], generationConfig: { responseMimeType: 'application/json' } }
@@ -264,6 +271,18 @@ function reglage_(nom) {
   return v;
 }
 
+/** Comme appel_, mais patiente et réessaie si le service est surchargé. */
+function appelPatient_(url, options, service) {
+  for (let i = 0; ; i++) {
+    try {
+      return appel_(url, options, service);
+    } catch (err) {
+      if (!err.passager || i >= PAUSES.length) throw err;
+      Utilities.sleep(PAUSES[i] * 1000);
+    }
+  }
+}
+
 function appel_(url, options, service) {
   const requete = { method: options.method, headers: options.headers, muteHttpExceptions: true };
   if (options.payload !== undefined) {
@@ -272,6 +291,9 @@ function appel_(url, options, service) {
   }
   const rep = UrlFetchApp.fetch(url, requete);
   const code = rep.getResponseCode(), texte = rep.getContentText();
-  if (code >= 300) throw new Error(service + ' : erreur ' + code + ' ' + texte.slice(0, 200));
+  if (code >= 300) {
+    throw Object.assign(new Error(service + ' : erreur ' + code + ' ' + texte.slice(0, 200)),
+      { passager: [429, 500, 502, 503, 504].includes(code) });
+  }
   return texte ? JSON.parse(texte) : null;
 }
