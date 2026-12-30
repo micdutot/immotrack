@@ -272,16 +272,22 @@
             <!-- Surface habitable -->
             <div class="space-y-3 bg-slate-50 border border-slate-200/80 rounded-xl p-4">
               <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <i data-lucide="maximize-2" class="w-4 h-4 text-indigo-600"></i> Surface habitable minimum
+                <i data-lucide="maximize-2" class="w-4 h-4 text-indigo-600"></i> Surface habitable
               </h3>
-              <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1">Surface cible (m²)</label>
-                <input type="number" id="crit-surface" min="0" step="any" required class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label for="crit-surface" class="block text-xs font-medium text-slate-600 mb-1">Surface min. (m²)</label>
+                  <input type="number" id="crit-surface" min="0" step="any" required class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+                </div>
+                <div>
+                  <label for="crit-surface-max" class="block text-xs font-medium text-slate-600 mb-1">Surface max. (m²)</label>
+                  <input type="number" id="crit-surface-max" min="0" step="any" placeholder="Aucune" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+                </div>
               </div>
               <div>
                 <div class="flex justify-between text-xs mb-1">
-                  <span class="text-slate-600">Tolérance "Voisin" (-%)</span>
-                  <span id="label-surface-tol" class="font-bold text-indigo-600">-15%</span>
+                  <span class="text-slate-600">Tolérance "Voisin" (±%)</span>
+                  <span id="label-surface-tol" class="font-bold text-indigo-600">±15%</span>
                 </div>
                 <input type="range" id="crit-surface-tol" min="0" max="30" step="1" class="w-full accent-indigo-600" />
               </div>
@@ -962,6 +968,7 @@
         budget: 360000,
         budgetTol: 10,
         surface: 100,
+        surfaceMax: 0,
         surfaceTol: 15,
         land: 300,
         rooms: 3,
@@ -1358,6 +1365,11 @@
         else if (prop.surface < minSurfTol) { isOut = true; isExact = false; reasons.push(`Surface insuffisante (${prop.surface} m²)`); }
         else if (prop.surface < minSurfExact) { isExact = false; reasons.push(`-${Math.round(minSurfExact - prop.surface)} m²`); }
 
+        const maxSurfExact = Number(criteria.surfaceMax) || 0;
+        const maxSurfTol = maxSurfExact * (1 + (Number(criteria.surfaceTol) || 0) / 100);
+        if (maxSurfExact > 0 && prop.surface > maxSurfTol) { isOut = true; isExact = false; reasons.push(`Surface trop grande (${prop.surface} m²)`); }
+        else if (maxSurfExact > 0 && prop.surface > maxSurfExact) { isExact = false; reasons.push(`+${Math.round(prop.surface - maxSurfExact)} m²`); }
+
         const minRooms = Number(criteria.rooms) || 1;
         if (!Number(prop.rooms)) { isExact = false; reasons.push('Chambres à vérifier'); }
         else if ((prop.rooms || 0) < minRooms - 1) { isOut = true; isExact = false; reasons.push(`${prop.rooms} ch. (min ${minRooms})`); }
@@ -1407,7 +1419,7 @@
         document.getElementById('badge-tracked').textContent = trackedCount;
         document.getElementById('badge-compare').textContent = compareIds.length;
         document.getElementById('summary-criteria-text').textContent =
-          `${criteria.budgetMin > 0 ? `${formatEur(criteria.budgetMin)} à ` : '≤ '}${formatEur(criteria.budget)} (±${criteria.budgetTol}%) • ≥ ${criteria.surface} m² • ${criteria.rooms}+ ch. • ${(criteria.cities || []).join(', ')}`;
+          `${criteria.budgetMin > 0 ? `${formatEur(criteria.budgetMin)} à ` : '≤ '}${formatEur(criteria.budget)} (±${criteria.budgetTol}%) • ${criteria.surfaceMax > 0 ? `${criteria.surface} à ${criteria.surfaceMax}` : `≥ ${criteria.surface}`} m² (±${criteria.surfaceTol}%) • ${criteria.rooms}+ ch. • ${(criteria.cities || []).join(', ')}`;
       }
 
       function renderNewListings() {
@@ -1683,8 +1695,9 @@
         document.getElementById('crit-budget-tol').value = criteria.budgetTol ?? 10;
         document.getElementById('label-budget-tol').textContent = '±' + (criteria.budgetTol ?? 10) + '%';
         document.getElementById('crit-surface').value = criteria.surface || 100;
+        document.getElementById('crit-surface-max').value = criteria.surfaceMax || '';
         document.getElementById('crit-surface-tol').value = criteria.surfaceTol ?? 15;
-        document.getElementById('label-surface-tol').textContent = '-' + (criteria.surfaceTol ?? 15) + '%';
+        document.getElementById('label-surface-tol').textContent = '±' + (criteria.surfaceTol ?? 15) + '%';
         document.getElementById('crit-land').value = criteria.land || 0;
         document.getElementById('crit-rooms').value = criteria.rooms || 3;
         document.getElementById('crit-cities').value = (criteria.cities || []).join(', ');
@@ -2598,11 +2611,13 @@ ${text}`;
         const num = id => Number(document.getElementById(id).value) || 0;
         const list = id => document.getElementById(id).value.split(',').map(c => c.trim()).filter(Boolean);
         if (num('crit-budget-min') > num('crit-budget')) { showToast('Le prix minimum dépasse le prix maximum.'); return; }
+        if (num('crit-surface-max') > 0 && num('crit-surface') > num('crit-surface-max')) { showToast('La surface minimum dépasse la surface maximum.'); return; }
         criteria = {
           budgetMin: num('crit-budget-min'),
           budget: num('crit-budget'),
           budgetTol: num('crit-budget-tol'),
           surface: num('crit-surface'),
+          surfaceMax: num('crit-surface-max'),
           surfaceTol: num('crit-surface-tol'),
           land: num('crit-land'),
           rooms: num('crit-rooms'),
@@ -2615,7 +2630,7 @@ ${text}`;
         document.getElementById('label-budget-tol').textContent = '±' + e.target.value + '%';
       });
       document.getElementById('crit-surface-tol')?.addEventListener('input', (e) => {
-        document.getElementById('label-surface-tol').textContent = '-' + e.target.value + '%';
+        document.getElementById('label-surface-tol').textContent = '±' + e.target.value + '%';
       });
       document.getElementById('toggle-show-out')?.addEventListener('change', renderNewListings);
       document.getElementById('active-user-input')?.addEventListener('change', (e) => {
