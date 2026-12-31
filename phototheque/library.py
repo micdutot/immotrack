@@ -14,7 +14,8 @@ from pathlib import Path
 
 from PIL import Image, ImageCms, ImageOps
 
-from requetes import Demande, index_mots
+import themes
+from requetes import MOT_OU_THEME, Demande, index_mots
 
 try:
     from pillow_heif import register_heif_opener
@@ -48,12 +49,21 @@ CREATE TABLE IF NOT EXISTS albums(id INTEGER PRIMARY KEY, name TEXT NOT NULL, se
 CREATE TABLE IF NOT EXISTS album_photos(
   album_id INTEGER REFERENCES albums(id) ON DELETE CASCADE,
   photo_id INTEGER REFERENCES photos(id) ON DELETE CASCADE, PRIMARY KEY(album_id, photo_id));
+CREATE TABLE IF NOT EXISTS themes(id INTEGER PRIMARY KEY, name TEXT NOT NULL, search TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS photo_themes(
+  photo_id INTEGER REFERENCES photos(id) ON DELETE CASCADE,
+  theme_id INTEGER REFERENCES themes(id) ON DELETE CASCADE, PRIMARY KEY(photo_id, theme_id));
+CREATE INDEX IF NOT EXISTS i_theme ON photo_themes(theme_id);
+CREATE TABLE IF NOT EXISTS index_files(root_id INTEGER REFERENCES roots(id) ON DELETE CASCADE,
+  dir TEXT, stamp TEXT, PRIMARY KEY(root_id, dir));
 CREATE TABLE IF NOT EXISTS slideshows(id INTEGER PRIMARY KEY, name TEXT NOT NULL,
   photo_ids TEXT NOT NULL, settings TEXT NOT NULL, updated TEXT);
 """
 VISIBLE = "p.missing=0 AND p.ignored IS NULL"
 CHAMPS = ("p.id, p.rel, p.taken, p.date_source, p.width, p.height, p.camera, "
-          "p.size, p.favorite, p.hidden, r.path AS root")
+          "p.size, p.favorite, p.hidden, r.path AS root, "
+          "(SELECT group_concat(t.name, ', ') FROM photo_themes pt JOIN themes t "
+          "ON t.id=pt.theme_id WHERE pt.photo_id=p.id) AS themes")
 
 
 class Erreur(Exception):
@@ -151,6 +161,9 @@ class Bibliotheque:
         with self.db() as c:
             c.execute("PRAGMA journal_mode=WAL")
             c.executescript(SCHEMA)
+            if "index_disque" not in [x["name"] for x in c.execute("PRAGMA table_info(roots)")]:
+                c.execute("ALTER TABLE roots ADD COLUMN index_disque INTEGER DEFAULT 0")
+        self.verrou_index = threading.RLock()
 
     @contextmanager
     def db(self):
@@ -205,20 +218,54 @@ class Bibliotheque:
     # -- analyse -----------------------------------------------------------
     def analyser(self, tache):
         bilan = {"ajoutees": 0, "illisibles": 0, "raw": 0, "disparues": 0, "hors_ligne": [],
-                 "dossiers_inaccessibles": 0}
+                 "dossiers_inaccessibles": 0, "deplacees": 0, "index_lus": 0, "index_refuses": []}
+        with self.db() as c:
+            dernier = c.execute("SELECT COALESCE(MAX(id),0) FROM photos").fetchone()[0]
+        analysees = []
         for s in self.sources():
             if not s["online"]:
                 bilan["hors_ligne"].append(s["path"])
                 continue
-            self._analyser_source(s, tache, bilan)
+            dossiers_index = self._analyser_source(s, tache, bilan)
+            if dossiers_index is not None:
+                analysees.append((s, dossiers_index))
+        n = self._reconnaitre_deplacees(dernier)
+        bilan["deplacees"] = n
+        bilan["ajoutees"] = max(0, bilan["ajoutees"] - n)
+        bilan["disparues"] = max(0, bilan["disparues"] - n)
+        for s, dossiers_index in analysees:
+            for d in dossiers_index:
+                tache.verifier()
+                bilan["index_lus"] += self._relire_index(s["id"], s["path"], d)
+            if s["index_disque"]:
+                bilan["index_refuses"] += self._ecrire_tous_index(s["id"], s["path"], tache)
         return bilan
+
+    def _reconnaitre_deplacees(self, dernier):
+        """Une photo déplacée dans l'explorateur garde favoris, thèmes et albums."""
+        n, prises = 0, set()
+        with self.db() as c:
+            for r in c.execute("""SELECT a.id AS ancien, b.* FROM photos b JOIN photos a
+                    ON a.size=b.size AND a.missing=1 AND a.ignored IS NULL
+                    AND (a.mtime=b.mtime OR (a.taken=b.taken AND a.date_source='exif'))
+                    WHERE b.id>? AND b.missing=0 AND b.ignored IS NULL
+                    ORDER BY b.id, a.mtime<>b.mtime""", (dernier,)).fetchall():
+                if r["ancien"] in prises or r["id"] in prises:
+                    continue
+                prises |= {r["ancien"], r["id"]}
+                c.execute("DELETE FROM photos WHERE id=?", (r["id"],))
+                c.execute("""UPDATE photos SET root_id=?, rel=?, mtime=?, taken=?, date_source=?,
+                    search=?, missing=0 WHERE id=?""", (r["root_id"], r["rel"], r["mtime"],
+                          r["taken"], r["date_source"], r["search"], r["ancien"]))
+                n += 1
+        return n
 
     def _analyser_source(self, source, tache, bilan):
         racine = source["path"]
         with self.db() as c:
             connus = {r["rel"]: (r["size"], r["mtime"], r["missing"]) for r in c.execute(
                 "SELECT rel,size,mtime,missing FROM photos WHERE root_id=?", (source["id"],))}
-        vus, lot, erreurs = set(), [], []
+        vus, lot, erreurs, dossiers_index = set(), [], [], []
 
         def ecrire():
             with self.db() as c:
@@ -237,6 +284,9 @@ class Bibliotheque:
                     sous[:] = [d for d in sous if d.lower() in ("originals", "masters")]
             sous[:] = sorted(d for d in sous
                              if not d.startswith(".") and d.lower() not in DOSSIERS_IGNORES)
+            if themes.INDEX in fichiers:
+                d = os.path.relpath(dossier, racine)
+                dossiers_index.append("" if d == "." else d)
             for nom in fichiers:
                 tache.verifier()
                 ext = os.path.splitext(nom)[1].lower()
@@ -282,13 +332,14 @@ class Bibliotheque:
         # Disque débranché en cours de route ou point de montage vide : ne rien conclure.
         if not os.path.isdir(racine) or (connus and not vus):
             bilan["hors_ligne"].append(racine)
-            return
+            return None
         with self.db() as c:
             if not erreurs:
                 c.executemany("UPDATE photos SET missing=1 WHERE root_id=? AND rel=?",
                               [(source["id"], r) for r in disparus])
                 bilan["disparues"] += len(disparus)
             c.execute("UPDATE roots SET scanned=? WHERE id=?", (_maintenant(), source["id"]))
+        return dossiers_index
 
     # -- consultation --------------------------------------------------------
     def _filtre(self, c, demande, strict):
@@ -300,18 +351,18 @@ class Bibliotheque:
             args += a
         if demande.favoris:
             ou.append("p.favorite=1")
-        un = ("(p.search LIKE ? OR p.id IN (SELECT ap.photo_id FROM album_photos ap "
+        un = (f"({MOT_OU_THEME} OR p.id IN (SELECT ap.photo_id FROM album_photos ap "
               "JOIN albums al ON al.id=ap.album_id WHERE al.search LIKE ?))")
         connus, inconnus = [], []
         for mot in demande.mots:
             trouve = c.execute(f"SELECT 1 FROM photos p WHERE {VISIBLE} AND {un} LIMIT 1",
-                               [f"% {mot}%"] * 2).fetchone()
+                               [f"% {mot}%"] * 3).fetchone()
             (connus if trouve else inconnus).append(mot)
         if inconnus and (strict or (not connus and len(ou) == 1)):
             ou.append("0")
         elif connus:
             tous = " AND ".join([un] * len(connus))
-            m = [x for mot in connus for x in [f"% {mot}%"] * 2]
+            m = [x for mot in connus for x in [f"% {mot}%"] * 3]
             base = " AND ".join(ou)
             if strict or c.execute(f"SELECT 1 FROM photos p WHERE {base} AND {tous} LIMIT 1",
                                    args + m).fetchone():
@@ -322,18 +373,21 @@ class Bibliotheque:
         return ou, args, inconnus
 
     def photos(self, q="", annee=None, source=None, album=None, favoris=False,
-               masquees=False, debut=0, limite=200):
+               masquees=False, debut=0, limite=200, theme=None, ids_seuls=False):
         with self.db() as c:
             ou, args, inconnus = self._filtre(c, Demande(q), strict=True)
             ou.append(f"p.hidden={int(bool(masquees))}")
             if favoris:
                 ou.append("p.favorite=1")
             for sql, v in (("substr(p.taken,1,4)=?", annee), ("p.root_id=?", source),
-                           ("p.id IN (SELECT photo_id FROM album_photos WHERE album_id=?)", album)):
+                           ("p.id IN (SELECT photo_id FROM album_photos WHERE album_id=?)", album),
+                           ("p.id IN (SELECT photo_id FROM photo_themes WHERE theme_id=?)", theme)):
                 if v:
                     ou.append(sql)
                     args.append(v)
             w = " AND ".join(ou)
+            if ids_seuls:
+                return [r[0] for r in c.execute(f"SELECT p.id FROM photos p WHERE {w} LIMIT 20000", args)]
             total = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {w}", args).fetchone()[0]
             lignes = c.execute(f"""SELECT {CHAMPS} FROM photos p JOIN roots r ON r.id=p.root_id
                 WHERE {w} ORDER BY p.taken DESC, p.id DESC LIMIT ? OFFSET ?""",
@@ -385,9 +439,160 @@ class Bibliotheque:
     def marquer(self, ids, champ, valeur):
         if champ not in ("favorite", "hidden"):
             raise Erreur("Champ inconnu.")
-        with self.db() as c:
+
+        def modifier(c):
             c.executemany(f"UPDATE photos SET {champ}=? WHERE id=?",
                           [(int(bool(valeur)), i) for i in ids])
+        return self._modifier_et_indexer(ids, modifier)
+
+    # -- thèmes et index sur le disque -----------------------------------------
+    @staticmethod
+    def _theme_id(c, nom):
+        nom = themes.nettoyer(nom)
+        mots = index_mots(nom)
+        if not mots.strip():
+            raise Erreur("Donnez un nom au thème.")
+        c.execute("INSERT OR IGNORE INTO themes(name,search) VALUES(?,?)", (nom, mots))
+        return c.execute("SELECT id FROM themes WHERE search=?", (mots,)).fetchone()[0]
+
+    def themes(self):
+        with self.db() as c:
+            return [dict(r) for r in c.execute(f"""SELECT t.id, t.name, COUNT(p.id) AS n,
+                MIN(p.id) AS cover FROM themes t JOIN photo_themes pt ON pt.theme_id=t.id
+                JOIN photos p ON p.id=pt.photo_id AND {VISIBLE} AND p.hidden=0
+                GROUP BY t.id ORDER BY t.name COLLATE NOCASE""")]
+
+    def classer(self, ids, nom, retirer=False):
+        """Ajoute (ou retire) un thème à des photos."""
+        def modifier(c):
+            t = self._theme_id(c, nom)
+            c.executemany("DELETE FROM photo_themes WHERE photo_id=? AND theme_id=?" if retirer else
+                          "INSERT OR IGNORE INTO photo_themes(photo_id,theme_id) VALUES(?,?)",
+                          [(i, t) for i in ids])
+        return self._modifier_et_indexer(ids, modifier)
+
+    def classer_dossiers(self, choix):
+        """`choix` : [{source, dossier, theme}] ; concerne les photos directement dans le dossier."""
+        voulu = {(int(x["source"]), x["dossier"]): x["theme"] for x in choix}
+        par_theme = {}
+        for cle, ids in self._photos_par_dossier().items():
+            if cle in voulu:
+                par_theme.setdefault(voulu[cle], []).extend(p["id"] for p in ids)
+        refuses = []
+        for nom, ids in par_theme.items():
+            refuses += self.classer(ids, nom)["index_refuses"]
+        return {"photos": sum(map(len, par_theme.values())), "index_refuses": refuses}
+
+    def _photos_par_dossier(self):
+        with self.db() as c:
+            lignes = c.execute(f"""SELECT p.id, p.root_id, p.rel, p.taken, r.path AS root,
+                (SELECT group_concat(t.name, ', ') FROM photo_themes pt JOIN themes t
+                 ON t.id=pt.theme_id WHERE pt.photo_id=p.id) AS themes
+                FROM photos p JOIN roots r ON r.id=p.root_id
+                WHERE {VISIBLE} AND p.hidden=0 ORDER BY p.taken""").fetchall()
+        dossiers = {}
+        for r in lignes:
+            dossiers.setdefault((r["root_id"], os.path.dirname(r["rel"])), []).append(r)
+        return dossiers
+
+    def dossiers(self):
+        """Dossiers contenant des photos, avec leurs thèmes et une suggestion."""
+        resultat = []
+        for (source, dossier), ph in self._photos_par_dossier().items():
+            noms = sorted({t for p in ph if p["themes"] for t in p["themes"].split(", ")})
+            nom = dossier or os.path.basename(ph[0]["root"].rstrip("\\/"))
+            resultat.append({"source": source, "root": ph[0]["root"], "dossier": dossier, "n": len(ph),
+                             "sans_theme": sum(not p["themes"] for p in ph), "themes": noms,
+                             "debut": ph[0]["taken"], "fin": ph[-1]["taken"], "cover": ph[len(ph) // 2]["id"],
+                             "suggestion": themes.suggerer(nom, ph[0]["taken"], ph[-1]["taken"], len(ph))})
+        return sorted(resultat, key=lambda d: d["fin"], reverse=True)
+
+    def _modifier_et_indexer(self, ids, modifier):
+        """Applique un changement puis met à jour les index des dossiers concernés."""
+        with self.verrou_index:
+            dossiers = {}
+            with self.db() as c:
+                for i in ids:
+                    r = c.execute("""SELECT p.rel, r.id, r.path FROM photos p JOIN roots r
+                        ON r.id=p.root_id WHERE p.id=? AND r.index_disque=1""", (i,)).fetchone()
+                    if r:
+                        dossiers[(r["id"], r["path"], os.path.dirname(r["rel"]))] = None
+            for d in dossiers:  # d'abord reprendre ce qui aurait été modifié dans Excel
+                self._relire_index(*d)
+            with self.db() as c:
+                modifier(c)
+            return {"index_refuses": [x for d in dossiers for x in self._ecrire_un_index(*d)]}
+
+    def _lignes_dossier(self, c, source, dossier):
+        debut = os.path.join(dossier, "") if dossier else ""
+        lignes = c.execute("""SELECT p.id, p.rel, p.taken, p.favorite,
+            (SELECT group_concat(name, ', ') FROM (SELECT t.name FROM photo_themes pt JOIN themes t
+             ON t.id=pt.theme_id WHERE pt.photo_id=p.id ORDER BY t.search)) AS themes
+            FROM photos p WHERE root_id=? AND missing=0 AND ignored IS NULL
+            AND substr(rel,1,?)=? ORDER BY rel""", (source, len(debut), debut))
+        return [r for r in lignes if os.path.dirname(r["rel"]) == dossier]
+
+    def _relire_index(self, source, racine, dossier):
+        """Importe un index nouveau ou modifié à la main. Renvoie True s'il a été lu."""
+        with self.verrou_index:
+            chemin = os.path.join(racine, dossier, themes.INDEX)
+            marque = themes.empreinte(chemin)
+            with self.db() as c:
+                r = c.execute("SELECT stamp FROM index_files WHERE root_id=? AND dir=?",
+                              (source, dossier)).fetchone()
+                if not marque or (r and r["stamp"] == marque):
+                    return False
+                try:
+                    contenu = themes.lire_index(chemin)
+                except (OSError, ValueError, themes.csv.Error):
+                    return False
+                if contenu is None:
+                    return False
+                for p in self._lignes_dossier(c, source, dossier):
+                    noms, favori = contenu.get(themes.cle(os.path.basename(p["rel"])), (None, False))
+                    if noms is None:
+                        continue
+                    if r:  # index déjà connu, donc modifié à la main : il fait foi
+                        c.execute("DELETE FROM photo_themes WHERE photo_id=?", (p["id"],))
+                    else:  # première lecture : compléter sans rien perdre
+                        favori = favori or p["favorite"]
+                    for nom in noms:
+                        if index_mots(nom).strip():
+                            c.execute("INSERT OR IGNORE INTO photo_themes VALUES(?,?)",
+                                      (p["id"], self._theme_id(c, nom)))
+                    c.execute("UPDATE photos SET favorite=? WHERE id=?", (int(bool(favori)), p["id"]))
+                c.execute("INSERT OR REPLACE INTO index_files VALUES(?,?,?)", (source, dossier, marque))
+            return True
+
+    def _ecrire_un_index(self, source, racine, dossier):
+        """Renvoie [] ou [chemin] si l'écriture a été refusée."""
+        with self.verrou_index:
+            chemin = os.path.join(racine, dossier, themes.INDEX)
+            with self.db() as c:
+                lignes = [(os.path.basename(p["rel"]), p["taken"][:16], p["themes"] or "",
+                           "oui" if p["favorite"] else "") for p in self._lignes_dossier(c, source, dossier)]
+                if not lignes:
+                    return []
+                try:
+                    themes.ecrire_index(chemin, lignes)
+                except OSError:  # protégé, ouvert dans Excel, disque débranché, ou pas à nous
+                    return [chemin]
+                c.execute("INSERT OR REPLACE INTO index_files VALUES(?,?,?)",
+                          (source, dossier, themes.empreinte(chemin)))
+            return []
+
+    def _ecrire_tous_index(self, source, racine, tache):
+        refuses = []
+        for s, dossier in self._photos_par_dossier():
+            if s == source:
+                tache.verifier()
+                tache.message = os.path.join(dossier, themes.INDEX)
+                refuses += self._ecrire_un_index(source, racine, dossier)
+        return refuses
+
+    def regler_index(self, source, actif):
+        with self.db() as c:
+            c.execute("UPDATE roots SET index_disque=? WHERE id=?", (int(bool(actif)), source))
 
     def albums(self):
         with self.db() as c:

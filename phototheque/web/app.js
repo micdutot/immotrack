@@ -4,7 +4,7 @@ const vue = $("#vue");
 const MOIS = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
 const EFFETS = {zoom: "Zoom lent et fondu", fondu: "Fondu simple", aucun: "Sans transition"};
 const REGLAGES = {par_photo: 5, effet: "zoom", dates: false, carton: true, musique: "", hauteur: 1080};
-let etat = {sources: [], annees: [], albums: [], tache: null};
+let etat = {sources: [], annees: [], albums: [], themes: [], tache: null};
 let filtres = {};
 let selection = new Set();
 let diapo = nouveauDiapo();
@@ -95,6 +95,9 @@ function afficherTache(t) {
       bouton("Ouvrir le dossier", () => api("exports/ouvrir", {})), fermer);
   } else {
     const r = t.resultat, m = [r.ajoutees ? pluriel(r.ajoutees, "nouvelle photo", "nouvelles photos") : "Aucune nouvelle photo"];
+    if (r.deplacees) m.push(pluriel(r.deplacees, "photo déplacée retrouvée", "photos déplacées retrouvées"));
+    if (r.index_lus) m.push(pluriel(r.index_lus, "index relu", "index relus"));
+    if (r.index_refuses.length) m.push(messageIndex(r.index_refuses));
     if (r.disparues) m.push(pluriel(r.disparues, "photo disparue", "photos disparues"));
     if (r.illisibles) m.push(pluriel(r.illisibles, "fichier illisible", "fichiers illisibles"));
     if (r.raw) m.push(pluriel(r.raw, "fichier RAW non pris en charge", "fichiers RAW non pris en charge"));
@@ -103,6 +106,9 @@ function afficherTache(t) {
     z.replaceChildren(el("b", {}, "Analyse terminée"), el("span", {}, m.join(" · ")), fermer);
   }
 }
+
+const messageIndex = l => `${pluriel(l.length, "index non écrit", "index non écrits")} (fichier ouvert ou dossier protégé ?) : ${l[0]}`;
+const signalerIndex = r => { if (r?.index_refuses?.length) dire(messageIndex(r.index_refuses)); return r; };
 
 /* ---------- Grille de photos ---------- */
 let liste = [], total = 0, dernierCoche = null, chargement = 0;
@@ -142,6 +148,7 @@ function majSelection() {
       diapo = {...nouveauDiapo(), photos: ph};
       vider(); aller("diaporamas");
     }, "fort"),
+    bouton("Thème", () => choisirTheme(ids())),
     bouton("Ajouter à un album", () => choisirAlbum(ids())),
     bouton("♥ Favori", () => marquer(ids(), "favorite", true)),
     filtres.album && bouton("Retirer de l'album", async () => {
@@ -152,7 +159,7 @@ function majSelection() {
 }
 function vider() { selection.clear(); dernierCoche = null; majSelection(); }
 async function marquer(ids, champ, valeur) {
-  await api("photos/marquer", {ids, champ, valeur});
+  signalerIndex(await api("photos/marquer", {ids, champ, valeur}));
   vider(); await rafraichir(); naviguer();
 }
 
@@ -187,10 +194,15 @@ function pagePhotos() {
       el("input", {type: "search", placeholder: "Chercher : été 2023, Corse, Noël…", "aria-label": "Chercher des photos", value: filtres.q || "",
         oninput: e => { clearTimeout(attente); attente = setTimeout(() => changer("q", e.target.value), 300); }}),
       choix("annee", "Année", [["", "Toutes les années"], ...etat.annees.map(a => [a.annee, `${a.annee} (${nombre(a.n)})`])]),
+      etat.themes.length > 0 && choix("theme", "Thème", [["", "Tous les thèmes"], ...etat.themes.map(t => [t.id, `${t.name} (${nombre(t.n)})`])]),
       etat.sources.length > 1 && choix("source", "Disque", [["", "Tous les disques"], ...etat.sources.map(s => [s.id, s.path])]),
       el("label", {}, el("input", {type: "checkbox", checked: !!filtres.favoris, onchange: e => changer("favoris", e.target.checked ? 1 : "")}), "Favoris"),
       el("label", {}, el("input", {type: "checkbox", checked: !!filtres.masquees, onchange: e => changer("masquees", e.target.checked ? 1 : "")}), "Masquées"),
-      compte), grille, el("div", {id: "suite"}));
+      compte, bouton("Tout sélectionner", async () => {
+        const ids = await api("photos?" + params({...filtres, ids_seuls: 1}));
+        ids.forEach(i => selection.add(i)); majSelection();
+        if (!ids.length) dire("Aucune photo à sélectionner.");
+      }, "lien")), grille, el("div", {id: "suite"}));
 
   let mois = null, conteneur = null, occupe = false, tour;
   async function suite() {
@@ -203,7 +215,7 @@ function pagePhotos() {
       total = r.total;
       compte.textContent = pluriel(total, "photo");
       if (!total) grille.replaceChildren(el("p", {}, r.inconnus.length
-        ? `Aucun nom de dossier, de fichier ou d'album ne contient « ${r.inconnus.join(" », « ")} ».` : "Aucune photo ne correspond à ces critères."));
+        ? `Aucun nom de dossier, de fichier, de thème ou d'album ne contient « ${r.inconnus.join(" », « ")} ».` : "Aucune photo ne correspond à ces critères."));
       for (const p of r.photos) {
         const m = p.taken.slice(0, 7);
         if (m !== mois) {
@@ -242,7 +254,7 @@ function montrerPhoto(i) {
     i > 0 ? el("button", {type: "button", className: "fleche", "aria-label": "Photo précédente", onclick: () => montrerPhoto(place - 1)}, "‹") : "",
     i < liste.length - 1 ? el("button", {type: "button", className: "fleche droite", "aria-label": "Photo suivante", onclick: () => montrerPhoto(place + 1)}, "›") : "");
   const favori = bouton(p.favorite ? "♥ Favori" : "♡ Favori", async () => {
-    await api("photos/marquer", {ids: [p.id], champ: "favorite", valeur: !p.favorite});
+    signalerIndex(await api("photos/marquer", {ids: [p.id], champ: "favorite", valeur: !p.favorite}));
     p.favorite = +!p.favorite;
     const t = $(`#vue .photo[data-id="${p.id}"]`); t?.replaceWith(tuile(p, i));
     if (place === i) montrerPhoto(i);
@@ -251,8 +263,8 @@ function montrerPhoto(i) {
   $("#loupe").replaceChildren(cadre, el("div", {className: "pied"},
     el("div", {className: "info"}, el("b", {}, dateLisible(p.taken) + sources[p.date_source]),
       [p.root + (/[\\/]$/.test(p.root) ? "" : p.root.includes("\\") ? "\\" : "/") + p.rel, `${p.width} × ${p.height}`,
-        poids(p.size), p.camera].filter(Boolean).join(" · ")),
-    favori, bouton("Ajouter à un album", () => choisirAlbum([p.id])),
+        poids(p.size), p.camera, p.themes && "Thèmes : " + p.themes].filter(Boolean).join(" · ")),
+    favori, bouton("Thème", () => choisirTheme([p.id])), bouton("Ajouter à un album", () => choisirAlbum([p.id])),
     bouton("Montrer le fichier", () => api("photos/montrer", {id: p.id})), bouton("Fermer", fermerLoupe, "fermer")));
   if (liste[i + 1]) new Image().src = image(liste[i + 1].id, 2048);
 }
@@ -296,6 +308,23 @@ function choisirAlbum(ids) {
   if (!etat.albums.length) nom.focus();
 }
 
+function choisirTheme(ids) {
+  const nom = el("input", {placeholder: "Nouveau thème : Vacances, Famille…", "aria-label": "Nom du thème", maxLength: 60});
+  const faire = async (theme, retirer) => {
+    const r = await api("photos/classer", {ids, theme, retirer});
+    d.close(); vider(); await rafraichir();
+    if ($("#loupe").hidden) await naviguer();
+    else { const [n] = await api("photos/ids", {ids}); if (n) { Object.assign(liste[place], n); montrerPhoto(place); } }
+    dire(retirer ? `Thème « ${theme} » retiré.` : `${pluriel(ids.length, "photo classée", "photos classées")} dans « ${theme} ».`);
+    signalerIndex(r);
+  };
+  nom.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); faire(nom.value.trim()); } });
+  const d = dialogue(el("h2", {}, "Classer par thème"), el("p", {className: "doux"}, pluriel(ids.length, "photo") + ". Une photo peut avoir plusieurs thèmes."),
+    etat.themes.length ? el("div", {className: "liste", style: "height:auto;max-height:260px"}, etat.themes.map(t => el("div", {style: "display:flex"},
+      bouton(t.name, () => faire(t.name)), el("button", {type: "button", style: "width:auto;flex:none", className: "doux", "aria-label": "Retirer le thème " + t.name, onclick: () => faire(t.name, true)}, "Retirer")))) : "",
+    nom, el("div", {className: "fin"}, bouton("Annuler", () => d.close()), bouton("Créer ce thème", () => faire(nom.value.trim()), "fort")));
+  if (!etat.themes.length) nom.focus();
+}
 function envoyerTele(video) {
   const zone = el("div"), ip = el("input", {placeholder: "Adresse IP de la télé, par exemple 192.168.1.25", "aria-label": "Adresse IP de la télé"});
   const attendre = t => zone.replaceChildren(el("p", {role: "status"}, t));
@@ -327,16 +356,24 @@ function ajouterSource() {
 }
 function pageDisques() {
   vue.replaceChildren(el("h2", {}, "Disques et dossiers"),
-    el("p", {className: "doux"}, "Vos fichiers ne sont jamais modifiés. Un disque débranché garde ses favoris et ses albums."),
+    el("p", {className: "doux"}, "Vos photos ne sont jamais modifiées. Un disque débranché garde ses favoris, ses thèmes et ses albums. L'option « Index sur le disque » ajoute dans chaque dossier un petit fichier index-photos.csv, lisible dans Excel, avec les thèmes et les favoris : le classement suit le disque, même sur un autre ordinateur."),
     el("div", {className: "barre"}, bouton("Ajouter un dossier", ajouterSource, "fort"),
       etat.sources.length ? bouton("Chercher les nouvelles photos", async () => suivre(await api("analyser", {}))) : ""),
     ...etat.sources.map(s => el("div", {className: "ligne"},
       el("div", {className: "nom"}, s.path, el("small", {className: s.online ? "" : "alerte"},
         pluriel(s.n, "photo") + (s.online ? s.scanned ? `, analysé le ${dateLisible(s.scanned)}` : ", pas encore analysé en entier" : ", disque non branché"))),
+      el("label", {}, el("input", {type: "checkbox", checked: !!s.index_disque, onchange: async e => {
+        const actif = e.target.checked;
+        try {
+          const t = await api("sources/index", {id: s.id, actif});
+          s.index_disque = +actif;
+          t ? suivre(t) : dire("Les index ne seront plus mis à jour. Les fichiers déjà écrits restent sur le disque.");
+        } catch (x) { e.target.checked = !actif; dire(x.message); }
+      }}), "Index sur le disque"),
       bouton("Changer l'emplacement", () => choisirFichier("Où se trouve ce dossier maintenant ?", false, "Utiliser ce dossier", async chemin => {
         const t = await api("sources/deplacer", {id: s.id, chemin}); await rafraichir(); naviguer(); suivre(t); })),
       bouton("Retirer", async () => {
-        if (!await confirmer("Retirer ce dossier ?", "Ses photos quittent la photothèque, avec leurs favoris et leur place dans les albums. Les fichiers restent sur le disque.", "Retirer")) return;
+        if (!await confirmer("Retirer ce dossier ?", "Ses photos quittent la photothèque, avec leurs favoris, leurs thèmes et leur place dans les albums. Les fichiers restent sur le disque.", "Retirer")) return;
         await api("sources/retirer", {id: s.id}); await rafraichir(); naviguer(); }))));
 }
 
@@ -348,6 +385,52 @@ function pageAlbums() {
       el("button", {type: "button", className: "ouvrir", onclick: () => aller("photos", {album: a.id})},
         el("div", {className: "couv"}, a.cover ? el("img", {src: image(a.cover), alt: ""}) : ""),
         el("b", {}, a.name), el("div", {className: "doux"}, pluriel(a.n, "photo")))))));
+}
+
+/* ---------- Thèmes ---------- */
+let tousDossiers = false;
+async function pageThemes() {
+  const dossiers = await api("dossiers");
+  if (location.hash !== "#themes") return;
+  const montres = dossiers.filter(d => tousDossiers || d.sans_theme), visibles = montres.slice(0, 200);
+  const classer = async choix => {
+    const r = await api("dossiers/classer", {choix});
+    await rafraichir(); await pageThemes();
+    dire(`${pluriel(r.photos, "photo classée", "photos classées")}.`); signalerIndex(r);
+  };
+  const champs = new Map();
+  const lignes = visibles.map(d => {
+    const champ = el("input", {value: d.suggestion && !d.themes.includes(d.suggestion) ? d.suggestion : "", placeholder: "Thème", list: "noms-themes", "aria-label": "Thème de " + (d.dossier || d.root), style: "width:170px", maxLength: 60,
+      onkeydown: e => { if (e.key === "Enter") un(); }});
+    const un = () => champ.value.trim() ? classer([{source: d.source, dossier: d.dossier, theme: champ.value.trim()}]) : dire("Indiquez un thème.");
+    champs.set(d, champ);
+    const a = dateLisible(d.debut), b = dateLisible(d.fin);
+    return el("div", {className: "ligne"},
+      el("img", {className: "vignette", src: image(d.cover), loading: "lazy", alt: "", onerror: e => e.target.style.visibility = "hidden"}),
+      el("div", {className: "nom"}, d.dossier || d.root, el("small", {}, `${pluriel(d.n, "photo")}, ${a === b ? a : `du ${a} au ${b}`}`),
+        d.themes.map(t => [el("span", {className: "etiquette"}, t), " "]).flat()),
+      champ, bouton("Classer", un));
+  });
+  const proposes = () => visibles.filter(d => champs.get(d).value.trim());
+  vue.replaceChildren(el("h2", {}, "Thèmes"),
+    el("p", {className: "doux"}, etat.themes.length ? "" : "Classez vos dossiers ci-dessous, ou cochez des photos dans Photos puis choisissez « Thème »."),
+    el("div", {className: "albums"}, etat.themes.map(t => el("div", {className: "album"},
+      el("button", {type: "button", className: "ouvrir", onclick: () => aller("photos", {theme: t.id})},
+        el("div", {className: "couv"}, el("img", {src: image(t.cover), alt: ""})), el("b", {}, t.name), el("div", {className: "doux"}, pluriel(t.n, "photo")))))),
+    el("h3", {}, "Classer dossier par dossier"),
+    el("p", {className: "doux"}, "Les thèmes déjà remplis sont proposés d'après le nom ou les dates du dossier. Corrigez-les ou videz-les avant de valider."),
+    el("datalist", {id: "noms-themes"}, [...new Set([...etat.themes.map(t => t.name), "Vacances", "Famille", "Noël", "Anniversaire", "Mariage", "Randonnée", "Maison", "Animaux"])].map(n => el("option", {value: n}))),
+    el("div", {className: "barre"},
+      visibles.length ? bouton("Classer tous les dossiers remplis", async () => {
+        const p = proposes();
+        if (!p.length) return dire("Aucun thème n'est rempli.");
+        if (await confirmer(`Classer ${pluriel(p.length, "dossier")} ?`, "Chaque dossier reçoit le thème inscrit en face. Les photos ne sont pas déplacées.", "Classer"))
+          classer(p.map(d => ({source: d.source, dossier: d.dossier, theme: champs.get(d).value.trim()})));
+      }, "fort") : "",
+      el("label", {}, el("input", {type: "checkbox", checked: tousDossiers, onchange: e => { tousDossiers = e.target.checked; pageThemes(); }}), "Montrer aussi les dossiers déjà classés")),
+    ...lignes,
+    visibles.length ? "" : el("p", {}, dossiers.length ? "Tous les dossiers sont classés." : "Ajoutez d'abord un dossier dans Disques."),
+    montres.length > 200 ? el("p", {}, `Les 200 plus récents sont affichés, sur ${nombre(montres.length)}. Les suivants apparaîtront une fois ceux-ci classés.`) : "");
 }
 
 /* ---------- Doublons ---------- */
@@ -402,7 +485,7 @@ function editeur() {
   const z = el("section"), g = diapo.reglages, inf = diapo.infos;
   if (inf) {
     z.append(el("div", {className: "compris"}, "Compris : ", ...(inf.compris.length ? inf.compris : ["toutes les photos"]).map(c => el("span", {}, c))));
-    if (inf.inconnus.length) z.append(el("p", {className: "alerte"}, `Aucun dossier, fichier ou album ne contient « ${inf.inconnus.join(" », « ")} ». La recherche porte sur les noms et les dates, pas sur ce que montrent les photos.`));
+    if (inf.inconnus.length) z.append(el("p", {className: "alerte"}, `Aucun dossier, fichier, thème ou album ne contient « ${inf.inconnus.join(" », « ")} ». La recherche porte sur les noms et les dates, pas sur ce que montrent les photos.`));
   }
   if (!diapo.photos.length) { if (inf) z.append(el("p", {}, inf.compris.includes("favoris")
     ? "Aucun favori ne correspond. Marquez d'abord des photos avec ♥, ou retirez « favoris » ou « meilleures » de la demande."
@@ -540,7 +623,7 @@ document.addEventListener("keydown", e => {
 });
 
 /* ---------- Navigation ---------- */
-const PAGES = {photos: pagePhotos, albums: pageAlbums, diaporamas: pageDiaporamas, doublons: pageDoublons, disques: pageDisques};
+const PAGES = {photos: pagePhotos, themes: pageThemes, albums: pageAlbums, diaporamas: pageDiaporamas, doublons: pageDoublons, disques: pageDisques};
 function aller(page, f = {}) { filtres = f; if (location.hash === "#" + page) naviguer(); else { aller.garder = true; location.hash = page; } }
 async function naviguer() {
   const page = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : "photos";

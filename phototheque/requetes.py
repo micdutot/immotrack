@@ -31,6 +31,11 @@ sur ta tes ton tous tout toute toutes un une uniquement seulement video voir vou
 votre y""".split())
 
 
+# Mot présent dans le chemin de la photo (alias p) ou dans l'un de ses thèmes.
+MOT_OU_THEME = ("(p.search LIKE ? OR p.id IN (SELECT pt.photo_id FROM photo_themes pt "
+                "JOIN themes t ON t.id=pt.theme_id WHERE t.search LIKE ?))")
+
+
 def normaliser(texte):
     t = unicodedata.normalize("NFD", texte.lower().replace("œ", "oe"))
     return "".join(c for c in t if unicodedata.category(c) != "Mn")
@@ -188,16 +193,16 @@ class Demande:
                     ou.append("taken BETWEEN ? AND ?")
                     args += [f"{y}-{a}", f"{y + (b < a)}-{b} 99"]
                 if fete:  # dossier « Noël 2019 » aux dates imprécises
-                    ou.append("(search LIKE ? AND substr(taken,1,4) IN (%s))"
+                    ou.append(f"({MOT_OU_THEME} AND substr(taken,1,4) IN (%s))"
                               % ",".join("?" * len(self.annees)))
-                    args += [f"% {fete}%", *map(str, self.annees)]
+                    args += [f"% {fete}%"] * 2 + [*map(str, self.annees)]
             else:
                 lien = "OR" if b < a else "AND"
                 ou.append(f"(substr(taken,6,5) >= ? {lien} substr(taken,6,5) <= ?)")
                 args += [a, b]
                 if fete:
-                    ou.append("search LIKE ?")
-                    args.append(f"% {fete}%")
+                    ou.append(MOT_OU_THEME)
+                    args += [f"% {fete}%"] * 2
         if self.annees and not self.fenetres:
             ou.append("substr(taken,1,4) IN (%s)" % ",".join("?" * len(self.annees)))
             args += map(str, self.annees)

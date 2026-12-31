@@ -112,14 +112,17 @@ class Application:
         if route == "ping":
             return {"app": "phototheque"}
         if route == "etat":
-            return {"sources": b.sources(), "annees": b.annees(), "albums": b.albums(),
+            return {"sources": b.sources(), "annees": b.annees(), "albums": b.albums(), "themes": b.themes(),
                     "tache": self.tache and self.tache.vue()}
         if route == "tache":
             return self.tache and self.tache.vue()
         if route == "photos":
             return b.photos(q.get("q", ""), q.get("annee"), entier("source"), entier("album"),
                             bool(q.get("favoris")), bool(q.get("masquees")),
-                            max(0, entier("debut", 0)), min(500, entier("limite", 200)))
+                            max(0, entier("debut", 0)), min(500, entier("limite", 200)),
+                            entier("theme"), bool(q.get("ids_seuls")))
+        if route == "dossiers":
+            return b.dossiers()
         if route == "doublons":
             return b.doublons()
         if route == "composer":
@@ -140,6 +143,19 @@ class Application:
             return b.par_ids(ids)
         if route == "photos/marquer":
             return b.marquer(ids, d.get("champ"), d.get("valeur"))
+        if route == "photos/classer":
+            return b.classer(ids, d.get("theme"), bool(d.get("retirer")))
+        if route == "dossiers/classer":
+            return b.classer_dossiers(d["choix"])
+        if route == "sources/index":
+            b.regler_index(int(d["id"]), d.get("actif"))
+            if not d.get("actif"):
+                return None
+            try:
+                return self.lancer("analyse", b.analyser)
+            except Erreur:
+                b.regler_index(int(d["id"]), False)
+                raise
         if route == "photos/montrer":
             return montrer(b.chemin(int(d["id"]))[0])
         if route == "sources/ajouter":

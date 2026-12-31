@@ -19,9 +19,13 @@ l'application fonctionne hors ligne. Laissez la fenêtre noire ouverte ; fermez-
 
 ## Ce qu'elle fait
 
-- **Disques** : ajoutez un dossier ou un disque entier. Un disque débranché garde ses favoris et ses
-  albums ; s'il change de lettre ou de nom, utilisez « Changer l'emplacement ».
+- **Disques** : ajoutez un dossier ou un disque entier. Un disque débranché garde ses favoris, ses
+  thèmes et ses albums ; s'il change de lettre ou de nom, utilisez « Changer l'emplacement ».
 - **Photos** : classement par mois, recherche (« été 2023 », « Corse », « Noël »), favoris, photos masquées.
+- **Thèmes** : classez des dossiers entiers ou des photos (Vacances, Famille…). Des thèmes sont proposés
+  d'après le nom ou les dates des dossiers ; rien n'est appliqué sans votre accord. Un thème s'utilise dans
+  la recherche et dans les demandes de diaporama.
+- **Index sur le disque** (option, dans Disques) : un fichier `index-photos.csv` par dossier, voir plus bas.
 - **Albums** : regroupez des photos sans déplacer les fichiers.
 - **Doublons** : liste les fichiers strictement identiques. La suppression reste à votre charge.
 - **Diaporamas** : décrivez ce que vous voulez, ajustez, puis lancez en plein écran ou créez une vidéo MP4,
@@ -43,14 +47,29 @@ accessible depuis le réseau.
 
 ## Limites
 
-- La recherche porte sur les dates et sur les noms (dossiers, fichiers, albums, appareil), pas sur le
+- La recherche porte sur les dates et sur les noms (dossiers, fichiers, thèmes, albums, appareil), pas sur le
   contenu des images : « plage » ne trouve que ce qui est nommé ainsi.
 - Formats lus : JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC. Ni les fichiers RAW ni les vidéos.
 - Sans date dans la photo, la date vient du nom du fichier, puis du dossier, puis du fichier lui-même.
 
+## L'index dans chaque dossier
+
+Une fois l'option activée pour un disque, chaque dossier contenant des photos reçoit `index-photos.csv` :
+
+    Fichier;Date;Thèmes;Favori
+    IMG_0001.jpg;2023-07-14 10:00;Famille, Vacances;oui
+
+- L'application le met à jour à chaque changement. Vous pouvez aussi modifier « Thèmes » et « Favori »
+  dans Excel ; cliquez ensuite sur « Chercher les nouvelles photos » pour que ce soit pris en compte.
+- Le classement suit le disque : sur un autre ordinateur, il est relu à l'ajout du dossier.
+- Vous pouvez déplacer ou renommer des dossiers dans l'explorateur : après une nouvelle analyse, les photos
+  gardent thèmes, favoris et albums.
+- Un fichier du même nom créé par un autre logiciel n'est jamais remplacé.
+
 ## Données
 
 L'index, les favoris, les albums et les vignettes sont dans le dossier `.phototheque` de votre dossier
-personnel. Les fichiers d'origine sont seulement lus.
+personnel. Les photos sont seulement lues ; seuls les
+fichiers `index-photos.csv` sont écrits à côté d'elles, si vous activez l'option.
 
 Tests : `python -m unittest discover -s tests`

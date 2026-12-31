@@ -19,6 +19,7 @@ from PIL import Image  # noqa: E402
 import app  # noqa: E402
 import library  # noqa: E402
 import tele  # noqa: E402
+import themes  # noqa: E402
 import video  # noqa: E402
 from requetes import Demande  # noqa: E402
 
@@ -169,6 +170,87 @@ class Photos(Base):
         self.assertTrue(ids[0] < 6 and ids[-1] > 23)
         tirages = {frozenset(p["id"] for p in library.choisir(ph, 5, True)) for _ in range(20)}
         self.assertGreater(len(tirages), 1)
+
+
+class Themes(Base):
+    def index(self, dossier="Corse"):
+        return self.disque / dossier / themes.INDEX
+
+    def themes_de(self, nom):
+        return next(p["themes"] for p in self.b.photos()["photos"] if p["rel"].endswith(nom))
+
+    def ids(self, q):
+        return [p["id"] for p in self.b.photos(q)["photos"]]
+
+    def test_suggestions(self):
+        s = lambda d, a="2023-03-01", b="2023-03-01", n=5: themes.suggerer(d, a, b, n)
+        self.assertEqual(s("Photos/Vacances Corse"), "Vacances")
+        self.assertEqual(s("Anniv Léa"), "Anniversaire")
+        self.assertEqual(s("Mercredi"), None)
+        self.assertEqual(s("100CANON", "2023-07-20", "2023-08-04", 80), "Vacances")
+        self.assertEqual(s("100CANON", "2023-07-01", "2023-08-31", 80), None)
+
+    def test_classer_et_chercher(self):
+        self.b.classer_dossiers([{"source": self.source, "dossier": "Corse", "theme": "Vacances"}])
+        self.b.classer(self.ids("a.jpg corse")[:1], "vacances")  # même thème, autre casse
+        self.assertEqual([(t["name"], t["n"]) for t in self.b.themes()], [("Vacances", 2)])
+        self.assertEqual(self.noms(self.b.photos("vacances 2023")), ["a.jpg", "b.jpg"])
+        self.assertEqual(len(self.b.composer("vacances, 1 minute")["photos"]), 2)
+        d = {x["dossier"]: x for x in self.b.dossiers()}
+        self.assertEqual((d["Corse"]["sans_theme"], d["Noël 2019"]["suggestion"]), (0, "Noël"))
+        self.assertFalse(self.index().exists())  # rien sur le disque sans accord
+        self.b.classer(self.ids("juillet 2023"), "Noël")
+        self.assertEqual(self.b.photos("noël 2023")["total"], 2)
+
+    def test_index_suit_le_disque(self):
+        self.b.regler_index(self.source, True)
+        self.analyser()
+        self.assertTrue(self.index().exists() and self.index("").exists())
+        a = self.ids("14/07/2023")
+        self.b.classer(a, "Vacances")
+        self.b.classer(a, "Été, plage")
+        self.b.marquer(a, "favorite", True)
+        texte = self.index().read_text("utf-8-sig")
+        self.assertIn("a.jpg;2023-07-14 10:00;Été plage, Vacances;oui", texte)
+        autre = library.Bibliotheque(self.tmp / "autre_ordinateur")
+        autre.ajouter_source(str(self.disque))
+        autre.analyser(app.Tache("analyse"))
+        self.assertEqual([p["rel"][-5:] for p in autre.photos("vacances", favoris=True)["photos"]], ["a.jpg"])
+
+    def test_modification_dans_excel(self):
+        self.b.regler_index(self.source, True)
+        self.b.classer(self.ids("corse"), "Vacances")
+        self.index().write_bytes("Fichier;Date;Thèmes;Favori\r\na.jpg;14/07/2023;Fête;x\r\n".encode("cp1252"))
+        self.b.classer(self.ids("20/07/2023"), "Mer")  # ne doit pas écraser la saisie
+        self.assertEqual((self.themes_de("a.jpg"), self.themes_de("b.jpg")), ("Fête", "Vacances, Mer"))
+        self.assertIn("a.jpg;2023-07-14 10:00;Fête;oui", self.index().read_text("utf-8-sig"))
+        avant = self.index().stat().st_mtime_ns
+        self.assertEqual(self.analyser()["index_lus"], 0)
+        self.assertEqual(self.index().stat().st_mtime_ns, avant)
+
+    def test_fichier_etranger_respecte(self):
+        self.index().write_text("mes notes")
+        self.b.regler_index(self.source, True)
+        self.assertEqual(self.analyser()["index_refuses"], [str(self.index())])
+        self.assertEqual(self.index().read_text(), "mes notes")
+
+    def test_photo_deplacee_garde_son_classement(self):
+        i = self.ids("14/07/2023")
+        self.b.classer(i, "Vacances")
+        album = self.b.creer_album("Léa")
+        self.b.album_contenu(album, i)
+        (self.disque / "Rangé").mkdir()
+        (self.disque / "Corse" / "a.jpg").rename(self.disque / "Rangé" / "renommee.jpg")
+        r = self.analyser()
+        self.assertEqual((r["deplacees"], r["ajoutees"], r["disparues"]), (1, 0, 0))
+        self.assertEqual(self.themes_de("renommee.jpg"), "Vacances")
+        self.assertEqual([p["id"] for p in self.b.photos(album=album)["photos"]], i)
+
+    def test_ancienne_base(self):
+        with self.b.db() as c:
+            c.execute("ALTER TABLE roots DROP COLUMN index_disque")
+        b = library.Bibliotheque(self.tmp / "donnees")
+        self.assertEqual((b.sources()[0]["index_disque"], b.photos()["total"]), (0, 4))
 
 
 class Export(Base):
